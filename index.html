@@ -133,7 +133,13 @@
       <input type="password" id="apiKeyInput" placeholder="sk-..." autocomplete="off" />
     </label>
 
-    <p class="settings-note" data-i18n="settingsNote">By default CreatorFlow AI uses Pollinations' free public text API — no sign-up, no key. Add your own OpenAI-compatible endpoint and key here to switch providers.</p>
+    <label class="settings-field">
+      <span data-i18n="creatorContextLabel">Your brand / creator brief</span>
+      <textarea id="creatorContextInput" rows="5" maxlength="4000" placeholder="Audience, niche, tone, products, goals, words to avoid..."></textarea>
+      <small data-i18n="creatorContextHint">Saved only in this browser.</small>
+    </label>
+
+    <p class="settings-note" data-i18n="settingsNote">The default provider is a public third-party service; availability and model routing can change.</p>
 
     <div class="settings-actions">
       <button type="button" class="btn-ghost" id="exportChatBtn" data-i18n="exportChat">Export this chat</button>
