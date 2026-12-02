@@ -23,6 +23,7 @@
   const STRINGS = {
     en: {
       newChat: "New chat", workspace: "Projects", allChats: "All chats",
+      webSearchLabel: "Search the web for this answer",
       searchChats: "Search chats",
       clearAll: "Clear all chats",
       settings: "Settings",
@@ -58,6 +59,7 @@
     },
     ar: {
       newChat: "محادثة جديدة", workspace: "المشاريع", allChats: "كل المحادثات",
+      webSearchLabel: "ابحث في الويب للحصول على إجابة حديثة",
       searchChats: "ابحث في المحادثات",
       clearAll: "حذف كل المحادثات",
       settings: "الإعدادات",
