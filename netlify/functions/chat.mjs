@@ -1,0 +1,49 @@
+// Server-side OpenAI-compatible chat proxy for Netlify.
+// Store the provider key in Netlify environment variables, never in browser code.
+const reply = (statusCode, body) => ({
+  statusCode,
+  headers: {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": process.env.CREATORFLOW_ALLOWED_ORIGIN || "*",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "POST, OPTIONS"
+  },
+  body: JSON.stringify(body)
+});
+
+export async function handler(event) {
+  if (event.httpMethod === "OPTIONS") return reply(204, {});
+  if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) return reply(503, { error: "AI service is not configured. Add OPENAI_API_KEY to the hosting environment." });
+  let input;
+  try { input = JSON.parse(event.body || "{}"); } catch { return reply(400, { error: "Invalid JSON body" }); }
+  if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 40) {
+    return reply(400, { error: "A valid conversation of 1–40 messages is required." });
+  }
+  const messages = input.messages.map(m => ({
+    role: ["system", "user", "assistant"].includes(m?.role) ? m.role : "user",
+    content: typeof m?.content === "string" ? m.content.slice(0, 12000) : ""
+  }));
+  if (messages.some(m => !m.content.trim())) return reply(400, { error: "Message content cannot be empty." });
+  const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  try {
+    const upstream = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+        messages,
+        temperature: 0.7
+      })
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return reply(upstream.status, { error: payload.error?.message || "The AI provider request failed." });
+    const content = payload.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) return reply(502, { error: "The AI provider returned an empty response." });
+    return reply(200, { choices: [{ message: { role: "assistant", content } }] });
+  } catch {
+    return reply(502, { error: "Could not reach the AI provider." });
+  }
+}
