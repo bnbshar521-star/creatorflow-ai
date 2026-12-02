@@ -304,7 +304,9 @@
     const withBlocks = escaped.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
     const withInline = withBlocks.replace(/`([^`]+)`/g, "<code>$1</code>");
     const withBold = withInline.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    return withBold;
+    // Render only explicit HTTP(S) Markdown links; all source text is escaped first.
+    return withBold.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
 
   function renderMessages() {
