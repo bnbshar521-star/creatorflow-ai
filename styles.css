@@ -590,3 +590,22 @@ html[dir="rtl"] .composer-inner{ padding: 8px 16px 8px 8px; }
   .bubble-col{ max-width: 88%; }
   .empty-state{ padding-top: 6vh; }
 }
+
+/* Specialist agent selector */
+#agentSelect{
+  max-width: 190px;
+  min-width: 132px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 28px 7px 10px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+#agentSelect:focus{ border-color: var(--accent); }
+@media (max-width: 560px){
+  #agentSelect{ max-width: 132px; min-width: 0; font-size: 11px; }
+  #modelSelect{ max-width: 112px; font-size: 10px; }
+}
