@@ -19,3 +19,9 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Specialist modes shape the system prompt; they are not independent autonomous agents.
 - Conversations and settings are stored in the current browser only.
 - No user accounts, cloud sync, payment processing, or multi-agent orchestration is included yet.
+
+
+## Local file attachments
+- Attach up to 5 plain-text files per message: `.txt`, `.md`, `.csv`, and `.json`.
+- Each file is limited to 1 MB. Text is read in the browser and included in the message context; files are not uploaded to the server or saved separately by the app.
+- Treat attached content as untrusted reference material. PDF, Word, images, and spreadsheet binary formats are not supported by this basic reader.
