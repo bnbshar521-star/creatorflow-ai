@@ -660,3 +660,8 @@ html[dir="rtl"] .composer-inner{ padding: 8px 16px 8px 8px; }
 }
 .research-toggle input{accent-color:var(--accent);width:15px;height:15px;cursor:pointer;}
 .research-toggle span span{vertical-align:middle;}
+
+
+/* Safe Markdown source links in assistant replies */
+.bubble a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.bubble a:hover{opacity:.82}
