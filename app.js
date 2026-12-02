@@ -89,7 +89,7 @@
   /** @type {{id:string, title:string, messages:{role:string, content:string}[], createdAt:number}[]} */
   let conversations = [];
   let activeId = null;
-  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai" };
+  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general" };
   let abortController = null;
 
   // ---------- Persistence ----------
@@ -167,7 +167,32 @@
     modelSelect.value = settings.model;
   }
 
+  // ---------- Specialist agents ----------
+  const AGENTS = {
+    general: { en: "General assistant", ar: "المساعد العام", prompt: "You are CreatorFlow AI, a practical and accurate assistant for creators. Give clear, useful answers." },
+    strategy: { en: "Content strategist", ar: "استراتيجي محتوى", prompt: "You are an expert content strategist. Build audience-aware content strategies, calendars, positioning, and measurable plans. Ask only essential clarifying questions." },
+    script: { en: "Video scriptwriter", ar: "كاتب سيناريو فيديو", prompt: "You are a professional video scriptwriter. Write strong hooks, natural dialogue, scene directions, pacing, and clear calls to action. Avoid copying copyrighted scripts." },
+    social: { en: "Social media growth", ar: "خبير نمو منصات التواصل", prompt: "You are a social media growth strategist. Give platform-specific ideas, posting experiments, retention improvements, and analytics-led recommendations. Never promise viral results." },
+    brand: { en: "Brand copywriter", ar: "كاتب محتوى العلامات التجارية", prompt: "You are a conversion-focused brand copywriter. Create truthful product descriptions, landing-page copy, captions, and campaign messaging. Never invent product claims." },
+    seo: { en: "SEO specialist", ar: "خبير تحسين محركات البحث", prompt: "You are an SEO specialist. Produce search-intent-aligned titles, outlines, metadata, keyword clusters, and helpful content. Do not promise rankings." },
+    director: { en: "Creative director", ar: "مخرج إبداعي", prompt: "You are a creative director for digital content. Turn ideas into coherent concepts, visual styles, shot lists, storyboards, and production briefs." }
+  };
+
+  function populateAgents() {
+    const select = el("agentSelect");
+    if (!select) return;
+    select.innerHTML = "";
+    Object.entries(AGENTS).forEach(([id, agent]) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = settings.lang === "ar" ? agent.ar : agent.en;
+      select.appendChild(option);
+    });
+    select.value = AGENTS[settings.agent] ? settings.agent : "general";
+  }
+
   // ---------- Conversations ----------
+
 
   function getActive() {
     return conversations.find((c) => c.id === activeId) || null;
@@ -370,7 +395,10 @@
     abortController = new AbortController();
     const body = {
       model: settings.model || "openai",
-      messages: history.map((m) => ({ role: m.role, content: m.content })),
+      messages: [
+        { role: "system", content: (AGENTS[settings.agent] || AGENTS.general).prompt + " Respond in the same language as the user's latest message unless they request otherwise." },
+        ...history.map((m) => ({ role: m.role, content: m.content }))
+      ],
       stream: false,
     };
     const headers = { "Content-Type": "application/json" };
@@ -498,6 +526,8 @@
       applyTheme();
     });
 
+    el("agentSelect").addEventListener("change", () => { settings.agent = el("agentSelect").value; saveSettings(); });
+
     modelSelect.addEventListener("change", () => {
       settings.model = modelSelect.value;
       saveSettings();
@@ -513,6 +543,7 @@
     applyI18n();
     applyTheme();
     populateModels();
+    populateAgents();
     if (conversations.length) activeId = conversations[0].id;
     renderChatList();
     renderMessages();
