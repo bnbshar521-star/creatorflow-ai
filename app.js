@@ -1,0 +1,523 @@
+/* CreatorFlow AI — app logic
+   No build step, no backend required. Conversations persist in localStorage.
+   By default, replies come from Pollinations' free, keyless text API:
+   https://text.pollinations.ai/openai (OpenAI-compatible). Swap the endpoint
+   and key in Settings to use any other OpenAI-compatible provider. */
+
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "creatorflow.conversations.v1";
+  const SETTINGS_KEY = "creatorflow.settings.v1";
+  const DEFAULT_ENDPOINT = "https://text.pollinations.ai/openai";
+
+  const MODELS = [
+    { id: "openai", label: "OpenAI (GPT-class) — free" },
+    { id: "openai-large", label: "OpenAI Large — free" },
+    { id: "mistral", label: "Mistral — free" },
+    { id: "llama", label: "Llama — free" },
+    { id: "deepseek", label: "DeepSeek — free" },
+  ];
+
+  const STRINGS = {
+    en: {
+      newChat: "New chat",
+      searchChats: "Search chats",
+      clearAll: "Clear all chats",
+      settings: "Settings",
+      emptyTitle: "What are we creating today?",
+      emptySubtitle: "Ask for a script, a caption, a content plan, or anything else — in Arabic or English.",
+      composerPlaceholder: "Message CreatorFlow AI...",
+      composerHint: "CreatorFlow AI can make mistakes. Powered by a free, open text API.",
+      settingsTitle: "Settings",
+      languageLabel: "Language",
+      themeLabel: "Appearance",
+      apiEndpointLabel: "API endpoint (OpenAI-compatible)",
+      apiKeyLabel: "API key (optional — stays on this device)",
+      settingsNote: "By default CreatorFlow AI uses Pollinations' free public text API — no sign-up, no key. Add your own OpenAI-compatible endpoint and key here to switch providers.",
+      exportChat: "Export this chat",
+      done: "Done",
+      copy: "Copy",
+      copied: "Copied",
+      regenerate: "Regenerate",
+      thinking: "Thinking",
+      errorPrefix: "Something went wrong: ",
+      untitledChat: "New conversation",
+      confirmClearAll: "Delete every conversation on this device? This can't be undone.",
+      confirmDeleteChat: "Delete this conversation?",
+      suggestions: [
+        { title: "YouTube video script", sub: "Write a 60-second hook for a tech review" },
+        { title: "Instagram caption", sub: "Punchy caption + 10 hashtags for a product launch" },
+        { title: "Content calendar", sub: "Plan 2 weeks of posts for a fitness page" },
+        { title: "Improve this text", sub: "Paste a draft and ask for a tighter edit" },
+      ],
+    },
+    ar: {
+      newChat: "محادثة جديدة",
+      searchChats: "ابحث في المحادثات",
+      clearAll: "حذف كل المحادثات",
+      settings: "الإعدادات",
+      emptyTitle: "ماذا سننشئ اليوم؟",
+      emptySubtitle: "اطلب نص فيديو، تعليق لمنشور، خطة محتوى، أو أي شيء آخر — بالعربية أو الإنجليزية.",
+      composerPlaceholder: "راسل CreatorFlow AI...",
+      composerHint: "قد يخطئ CreatorFlow AI أحيانًا. يعمل بواجهة نصية مجانية ومفتوحة.",
+      settingsTitle: "الإعدادات",
+      languageLabel: "اللغة",
+      themeLabel: "المظهر",
+      apiEndpointLabel: "رابط الـ API (متوافق مع OpenAI)",
+      apiKeyLabel: "مفتاح الـ API (اختياري — يبقى على جهازك فقط)",
+      settingsNote: "يستخدم CreatorFlow AI افتراضيًا واجهة Pollinations النصية المجانية — بدون تسجيل وبدون مفتاح. يمكنك إضافة رابط ومفتاح خاصين بك هنا لاستخدام مزود آخر.",
+      exportChat: "تصدير هذه المحادثة",
+      done: "تم",
+      copy: "نسخ",
+      copied: "تم النسخ",
+      regenerate: "إعادة التوليد",
+      thinking: "جارٍ التفكير",
+      errorPrefix: "حدث خطأ: ",
+      untitledChat: "محادثة جديدة",
+      confirmClearAll: "هل تريد حذف كل المحادثات من هذا الجهاز؟ لا يمكن التراجع عن هذا.",
+      confirmDeleteChat: "حذف هذه المحادثة؟",
+      suggestions: [
+        { title: "نص فيديو يوتيوب", sub: "اكتب مقدمة جذابة مدتها 60 ثانية لمراجعة تقنية" },
+        { title: "تعليق إنستغرام", sub: "تعليق قوي + 10 هاشتاغات لإطلاق منتج" },
+        { title: "خطة محتوى", sub: "خطط لمنشورات أسبوعين لصفحة لياقة بدنية" },
+        { title: "تحسين هذا النص", sub: "الصق مسودة واطلب تنقيحها" },
+      ],
+    },
+  };
+
+  /** @type {{id:string, title:string, messages:{role:string, content:string}[], createdAt:number}[]} */
+  let conversations = [];
+  let activeId = null;
+  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai" };
+  let abortController = null;
+
+  // ---------- Persistence ----------
+
+  function loadState() {
+    try {
+      conversations = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    } catch { conversations = []; }
+    try {
+      settings = { ...settings, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+    } catch { /* keep defaults */ }
+  }
+
+  function saveConversations() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+  }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }
+
+  // ---------- DOM refs ----------
+
+  const el = (id) => document.getElementById(id);
+  const appEl = el("app");
+  const sidebarEl = el("sidebar");
+  const chatListEl = el("chatList");
+  const messagesEl = el("messages");
+  const chatScrollEl = el("chatScroll");
+  const emptyStateEl = el("emptyState");
+  const suggestionGridEl = el("suggestionGrid");
+  const promptInput = el("promptInput");
+  const sendBtn = el("sendBtn");
+  const stopBtn = el("stopBtn");
+  const composerForm = el("composerForm");
+  const modelSelect = el("modelSelect");
+  const searchInput = el("searchInput");
+  const settingsDialog = el("settingsDialog");
+
+  // ---------- i18n ----------
+
+  function t(key) { return (STRINGS[settings.lang] || STRINGS.en)[key]; }
+
+  function applyI18n() {
+    document.documentElement.lang = settings.lang;
+    document.documentElement.dir = settings.lang === "ar" ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      const val = t(node.getAttribute("data-i18n"));
+      if (typeof val === "string") node.textContent = val;
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+      const val = t(node.getAttribute("data-i18n-placeholder"));
+      if (typeof val === "string") node.setAttribute("placeholder", val);
+    });
+    el("langToggleLabel").textContent = settings.lang === "ar" ? "EN" : "AR";
+    renderSuggestions();
+  }
+
+  // ---------- Theme ----------
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", settings.theme);
+  }
+
+  // ---------- Model select ----------
+
+  function populateModels() {
+    modelSelect.innerHTML = "";
+    MODELS.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = m.label;
+      modelSelect.appendChild(opt);
+    });
+    modelSelect.value = settings.model;
+  }
+
+  // ---------- Conversations ----------
+
+  function getActive() {
+    return conversations.find((c) => c.id === activeId) || null;
+  }
+
+  function createConversation() {
+    const conv = { id: crypto.randomUUID(), title: t("untitledChat"), messages: [], createdAt: Date.now() };
+    conversations.unshift(conv);
+    activeId = conv.id;
+    saveConversations();
+    renderChatList();
+    renderMessages();
+    closeSidebarOnMobile();
+  }
+
+  function deleteConversation(id) {
+    conversations = conversations.filter((c) => c.id !== id);
+    saveConversations();
+    if (activeId === id) {
+      activeId = conversations[0] ? conversations[0].id : null;
+    }
+    renderChatList();
+    renderMessages();
+  }
+
+  function selectConversation(id) {
+    activeId = id;
+    renderChatList();
+    renderMessages();
+    closeSidebarOnMobile();
+  }
+
+  function renderChatList(filter = "") {
+    chatListEl.innerHTML = "";
+    const q = filter.trim().toLowerCase();
+    conversations
+      .filter((c) => !q || c.title.toLowerCase().includes(q))
+      .forEach((c) => {
+        const item = document.createElement("div");
+        item.className = "chat-item" + (c.id === activeId ? " active" : "");
+        item.innerHTML = `
+          <span class="chat-title"></span>
+          <button class="chat-delete" aria-label="Delete" type="button">
+            <svg viewBox="0 0 24 24" class="icon icon-sm"><path d="M6 7h12M10 7V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v2m2 0v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V7h10Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          </button>`;
+        item.querySelector(".chat-title").textContent = c.title;
+        item.addEventListener("click", () => selectConversation(c.id));
+        item.querySelector(".chat-delete").addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (confirm(t("confirmDeleteChat"))) deleteConversation(c.id);
+        });
+        chatListEl.appendChild(item);
+      });
+  }
+
+  // ---------- Rendering messages ----------
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // Very small, safe markdown-ish formatter: fenced code, inline code, bold.
+  function formatContent(raw) {
+    const escaped = escapeHtml(raw);
+    const withBlocks = escaped.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
+    const withInline = withBlocks.replace(/`([^`]+)`/g, "<code>$1</code>");
+    const withBold = withInline.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return withBold;
+  }
+
+  function renderMessages() {
+    const conv = getActive();
+    messagesEl.innerHTML = "";
+    if (!conv || conv.messages.length === 0) {
+      emptyStateEl.classList.remove("hidden");
+      return;
+    }
+    emptyStateEl.classList.add("hidden");
+    conv.messages.forEach((m, idx) => appendMessageNode(m, idx));
+    scrollToBottom();
+  }
+
+  function appendMessageNode(message, index) {
+    const wrap = document.createElement("div");
+    wrap.className = `msg ${message.role}`;
+    wrap.dataset.index = String(index);
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = message.role === "user" ? "U" : "AI";
+
+    const col = document.createElement("div");
+    col.className = "bubble-col";
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble" + (message.error ? " error" : "");
+    bubble.innerHTML = formatContent(message.content);
+
+    col.appendChild(bubble);
+
+    if (message.role === "assistant" && !message.pending) {
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+      actions.innerHTML = `<button type="button" data-action="copy">${t("copy")}</button>`;
+      col.appendChild(actions);
+      actions.querySelector('[data-action="copy"]').addEventListener("click", (e) => {
+        navigator.clipboard.writeText(message.content);
+        e.currentTarget.textContent = t("copied");
+        setTimeout(() => { e.currentTarget.textContent = t("copy"); }, 1200);
+      });
+    }
+
+    wrap.appendChild(avatar);
+    wrap.appendChild(col);
+    messagesEl.appendChild(wrap);
+    return wrap;
+  }
+
+  function scrollToBottom() {
+    chatScrollEl.scrollTop = chatScrollEl.scrollHeight;
+  }
+
+  // ---------- Suggestions (empty state) ----------
+
+  function renderSuggestions() {
+    suggestionGridEl.innerHTML = "";
+    t("suggestions").forEach((s) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "suggestion-card";
+      card.innerHTML = `${escapeHtml(s.title)}<span>${escapeHtml(s.sub)}</span>`;
+      card.addEventListener("click", () => {
+        promptInput.value = s.title + ": " + s.sub;
+        promptInput.dispatchEvent(new Event("input"));
+        promptInput.focus();
+      });
+      suggestionGridEl.appendChild(card);
+    });
+  }
+
+  // ---------- Sending messages ----------
+
+  async function handleSend(e) {
+    e.preventDefault();
+    const text = promptInput.value.trim();
+    if (!text || sendBtn.disabled) return;
+
+    let conv = getActive();
+    if (!conv) {
+      conv = { id: crypto.randomUUID(), title: t("untitledChat"), messages: [], createdAt: Date.now() };
+      conversations.unshift(conv);
+      activeId = conv.id;
+    }
+
+    if (conv.messages.length === 0) {
+      conv.title = text.slice(0, 48);
+    }
+
+    conv.messages.push({ role: "user", content: text });
+    promptInput.value = "";
+    autoResize();
+    saveConversations();
+    renderChatList();
+    renderMessages();
+
+    const pendingMsg = { role: "assistant", content: "", pending: true };
+    conv.messages.push(pendingMsg);
+    renderMessages();
+    renderPendingBubble();
+
+    setSending(true);
+    try {
+      const reply = await callModel(conv.messages.slice(0, -1));
+      pendingMsg.content = reply;
+      pendingMsg.pending = false;
+    } catch (err) {
+      pendingMsg.content = t("errorPrefix") + (err && err.message ? err.message : String(err));
+      pendingMsg.pending = false;
+      pendingMsg.error = true;
+    }
+    saveConversations();
+    renderMessages();
+    setSending(false);
+  }
+
+  function renderPendingBubble() {
+    const last = messagesEl.querySelector(".msg.assistant:last-child .bubble");
+    if (last) last.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
+    scrollToBottom();
+  }
+
+  function setSending(isSending) {
+    sendBtn.classList.toggle("hidden", isSending);
+    stopBtn.classList.toggle("hidden", !isSending);
+    promptInput.disabled = isSending;
+  }
+
+  async function callModel(history) {
+    const endpoint = settings.endpoint || DEFAULT_ENDPOINT;
+    abortController = new AbortController();
+    const body = {
+      model: settings.model || "openai",
+      messages: history.map((m) => ({ role: m.role, content: m.content })),
+      stream: false,
+    };
+    const headers = { "Content-Type": "application/json" };
+    if (settings.apiKey) headers["Authorization"] = "Bearer " + settings.apiKey;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: abortController.signal,
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status}${text ? " — " + text.slice(0, 200) : ""}`);
+    }
+
+    const data = await res.json();
+    const content =
+      data?.choices?.[0]?.message?.content ??
+      (typeof data === "string" ? data : null);
+
+    if (!content) throw new Error("Unexpected response shape from API");
+    return content.trim();
+  }
+
+  function stopGeneration() {
+    if (abortController) abortController.abort();
+  }
+
+  // ---------- Composer UX ----------
+
+  function autoResize() {
+    promptInput.style.height = "auto";
+    promptInput.style.height = Math.min(promptInput.scrollHeight, 160) + "px";
+  }
+
+  // ---------- Sidebar (mobile) ----------
+
+  function openSidebar() { appEl.classList.add("sidebar-open"); }
+  function closeSidebar() { appEl.classList.remove("sidebar-open"); }
+  function closeSidebarOnMobile() {
+    if (window.matchMedia("(max-width: 860px)").matches) closeSidebar();
+  }
+
+  // ---------- Settings dialog ----------
+
+  function openSettings() {
+    el("languageSelect").value = settings.lang;
+    el("themeSelect").value = settings.theme;
+    el("apiEndpointInput").value = settings.endpoint;
+    el("apiKeyInput").value = settings.apiKey;
+    settingsDialog.showModal();
+  }
+
+  function applySettingsFromDialog() {
+    settings.lang = el("languageSelect").value;
+    settings.theme = el("themeSelect").value;
+    settings.endpoint = el("apiEndpointInput").value.trim();
+    settings.apiKey = el("apiKeyInput").value.trim();
+    saveSettings();
+    applyI18n();
+    applyTheme();
+    renderChatList(searchInput.value);
+    renderMessages();
+  }
+
+  function exportActiveChat() {
+    const conv = getActive();
+    if (!conv) return;
+    const lines = conv.messages.map((m) => `${m.role === "user" ? "You" : "CreatorFlow AI"}:\n${m.content}\n`);
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (conv.title || "chat").replace(/[^\w\- ]+/g, "").slice(0, 60) + ".txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // ---------- Wiring ----------
+
+  function wireEvents() {
+    composerForm.addEventListener("submit", handleSend);
+    promptInput.addEventListener("input", autoResize);
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        composerForm.requestSubmit();
+      }
+    });
+
+    stopBtn.addEventListener("click", stopGeneration);
+
+    el("newChatBtn").addEventListener("click", createConversation);
+    el("sidebarOpenBtn").addEventListener("click", openSidebar);
+    el("sidebarCloseBtn").addEventListener("click", closeSidebar);
+    el("backdrop").addEventListener("click", closeSidebar);
+
+    el("clearAllBtn").addEventListener("click", () => {
+      if (!conversations.length) return;
+      if (confirm(t("confirmClearAll"))) {
+        conversations = [];
+        activeId = null;
+        saveConversations();
+        renderChatList();
+        renderMessages();
+      }
+    });
+
+    el("settingsBtn").addEventListener("click", openSettings);
+    settingsDialog.addEventListener("close", applySettingsFromDialog);
+    el("exportChatBtn").addEventListener("click", exportActiveChat);
+
+    el("langToggleBtn").addEventListener("click", () => {
+      settings.lang = settings.lang === "ar" ? "en" : "ar";
+      saveSettings();
+      applyI18n();
+      renderChatList(searchInput.value);
+      renderMessages();
+    });
+
+    el("themeToggleBtn").addEventListener("click", () => {
+      settings.theme = settings.theme === "dark" ? "light" : "dark";
+      saveSettings();
+      applyTheme();
+    });
+
+    modelSelect.addEventListener("change", () => {
+      settings.model = modelSelect.value;
+      saveSettings();
+    });
+
+    searchInput.addEventListener("input", () => renderChatList(searchInput.value));
+  }
+
+  // ---------- Init ----------
+
+  function init() {
+    loadState();
+    applyI18n();
+    applyTheme();
+    populateModels();
+    if (conversations.length) activeId = conversations[0].id;
+    renderChatList();
+    renderMessages();
+    wireEvents();
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
