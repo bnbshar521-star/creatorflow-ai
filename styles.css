@@ -648,3 +648,5 @@ html[dir="rtl"] .composer-inner{ padding: 8px 16px 8px 8px; }
 }
 .attachment-chip button:hover{color:var(--danger);}
 @media(max-width:560px){.attachment-chip span{max-width:150px;}}
+
+.projects-head{display:flex;justify-content:space-between;align-items:center;padding:7px 4px 0;color:var(--text-muted);font-size:12px}.project-add{width:28px;height:28px;border:1px solid var(--border);border-radius:7px;background:transparent;color:var(--accent);font-size:20px}.project-select{width:100%;padding:9px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
