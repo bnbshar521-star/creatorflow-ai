@@ -22,7 +22,7 @@
 
   const STRINGS = {
     en: {
-      newChat: "New chat",
+      newChat: "New chat", workspace: "Projects", allChats: "All chats",
       searchChats: "Search chats",
       clearAll: "Clear all chats",
       settings: "Settings",
@@ -57,7 +57,7 @@
       ],
     },
     ar: {
-      newChat: "محادثة جديدة",
+      newChat: "محادثة جديدة", workspace: "المشاريع", allChats: "كل المحادثات",
       searchChats: "ابحث في المحادثات",
       clearAll: "حذف كل المحادثات",
       settings: "الإعدادات",
@@ -164,6 +164,7 @@
     el("langToggleLabel").textContent = settings.lang === "ar" ? "EN" : "AR";
     renderSuggestions();
     populateAgents();
+    populateProjects();
   }
 
   // ---------- Theme ----------
@@ -214,7 +215,7 @@
 
   function populateProjects() {
     const select = el("projectSelect");
-    select.innerHTML = '<option value="all">All chats</option>';
+    select.innerHTML = ""; const all = document.createElement("option"); all.value = "all"; all.textContent = t("allChats"); select.appendChild(all);
     projects.forEach((p) => { const option = document.createElement("option"); option.value = p.id; option.textContent = p.name; select.appendChild(option); });
     if (selectedProjectId !== "all" && !projects.some((p) => p.id === selectedProjectId)) selectedProjectId = "all";
     select.value = selectedProjectId;
