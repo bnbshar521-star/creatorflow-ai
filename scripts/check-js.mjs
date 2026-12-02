@@ -6,18 +6,18 @@ let failed = false;
 for (const file of files) {
   const source = readFileSync(file, "utf8");
   const scripts = file.endsWith(".html")
-    ? [...source.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)]
+    ? [...source.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)]
         .map(match => match[1]).filter(code => code.trim())
     : [source];
   if (!scripts.length) {
-    console.error(`No JavaScript found in ${file}`);
+    console.error(\`No JavaScript found in \${file}\`);
     failed = true;
     continue;
   }
   for (let i = 0; i < scripts.length; i++) {
     const result = spawnSync("node", ["--check"], { input: scripts[i], encoding: "utf8" });
     if (result.status !== 0) {
-      console.error(`Syntax error in ${file} (script ${i + 1}):\\n${result.stderr}`);
+      console.error(\`Syntax error in \${file} (script \${i + 1}):\\n\${result.stderr}\`);
       failed = true;
     }
   }
