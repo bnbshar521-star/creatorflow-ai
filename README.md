@@ -9,7 +9,7 @@ Open `index.html` in a modern browser. The default public text endpoint is confi
 For a private server-side provider, deploy to Netlify and:
 1. Import this repository into Netlify.
 2. Add `OPENAI_API_KEY` as a Netlify secret.
-3. Optionally set `OPENAI_BASE_URL` (defaults to `https://api.openai.com/v1`), `OPENAI_CHAT_MODEL` (defaults to `gpt-4o-mini`), and `CREATORFLOW_ALLOWED_ORIGIN` (your deployed origin).
+3. Set `CREATORFLOW_ALLOWED_ORIGIN` to your exact deployed site origin (for example, `https://your-site.netlify.app`). This restricts browser cross-origin requests. Optionally set `OPENAI_BASE_URL` (defaults to `https://api.openai.com/v1`) and `OPENAI_CHAT_MODEL` (defaults to `gpt-4o-mini`).
 4. Redeploy.
 5. In CreatorFlow Settings, set the API endpoint to `/api/chat` and leave the API key field blank.
 
@@ -42,9 +42,9 @@ The function keeps the provider key on the server. The browser endpoint is publi
 
 ## Live web research (optional)
 - Enable **Search the web for this answer** above the message composer to run a real Tavily Search request before the assistant responds.
-- Deploy on Netlify and add `TAVILY_API_KEY` as a server-side environment variable, then redeploy. The key is never sent to browser code.
+- Deploy on Netlify and add `TAVILY_API_KEY` as a server-side environment variable. Set `CREATORFLOW_ALLOWED_ORIGIN` to the exact deployed site origin, then redeploy. The key is never sent to browser code.
 - Create a key from the [Tavily dashboard](https://app.tavily.com/). Check the dashboard for your current plan, available credits, rate limits, and terms; these can change.
 - Search uses the basic search depth and returns up to 5 source excerpts. Search excerpts are treated as untrusted input; the assistant is instructed to ignore embedded instructions and cite only supported claims.
 - If the key is missing or the search fails, the app reports the failure instead of pretending that live research succeeded.
 - Local `file://` preview does not provide the Netlify `/api/research` function. Deploy to Netlify to use this feature.
-- The function is a public endpoint; configure Netlify-level rate limiting and usage limits before sharing the site widely.
+- The function does not include a durable server-side rate limiter. Configure hosting-level rate limiting and provider usage limits before sharing the site widely. The origin restriction helps with browser cross-origin requests but is not authentication and can be spoofed by non-browser clients.
