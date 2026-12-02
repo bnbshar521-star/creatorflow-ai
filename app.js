@@ -392,6 +392,7 @@
     const target = conv.messages[index];
     const history = conv.messages.slice(0, index);
     if (!history.some((m) => m.role === "user")) return;
+    conv.messages = conv.messages.slice(0, index + 1);
     target.content = "";
     target.pending = true;
     target.error = false;
@@ -411,8 +412,10 @@
   }
 
   function renderPendingBubble() {
-    const last = messagesEl.querySelector(".msg.assistant:last-child .bubble");
-    if (last) last.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
+    const conv = getActive();
+    const index = conv ? conv.messages.map((m) => m.role === "assistant" && m.pending).lastIndexOf(true) : -1;
+    const bubble = index >= 0 ? messagesEl.querySelector(`.msg[data-index="${index}"] .bubble`) : null;
+    if (bubble) bubble.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
     scrollToBottom();
   }
 
