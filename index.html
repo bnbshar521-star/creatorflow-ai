@@ -90,6 +90,10 @@
     <form class="composer" id="composerForm">
       <input id="fileInput" type="file" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple hidden />
       <div class="attachment-list hidden" id="attachmentList" aria-live="polite"></div>
+      <label class="research-toggle" for="webSearchToggle">
+        <input id="webSearchToggle" type="checkbox" />
+        <span>⌕ <span data-i18n="webSearchLabel">Search the web for this answer</span></span>
+      </label>
       <div class="composer-inner">
         <button type="button" class="attach-btn" id="attachBtn" aria-label="Attach text files" title="Attach text files">
           <svg viewBox="0 0 24 24" class="icon"><path d="M21.4 11.1 12 20.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
