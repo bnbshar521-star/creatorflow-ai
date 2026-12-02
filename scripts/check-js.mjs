@@ -10,6 +10,10 @@ for (const file of files) {
         .map(match => match[1]).filter(code => code.trim())
     : [source];
   if (!scripts.length) {
+    if (file.endsWith(".html")) {
+      console.log("No inline JavaScript in " + file + "; external scripts are checked separately.");
+      continue;
+    }
     console.error("No JavaScript found in " + file);
     failed = true;
     continue;
