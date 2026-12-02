@@ -620,3 +620,7 @@ html[dir="rtl"] .composer-inner{ padding: 8px 16px 8px 8px; }
   #agentSelect{ max-width: 132px; min-width: 0; font-size: 11px; }
   #modelSelect{ max-width: 112px; font-size: 10px; }
 }
+
+@media (hover: none), (pointer: coarse){
+  .msg-actions{ opacity: 1; }
+}
