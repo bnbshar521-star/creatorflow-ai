@@ -12,11 +12,11 @@
   const DEFAULT_ENDPOINT = "https://text.pollinations.ai/openai";
 
   const MODELS = [
-    { id: "openai", label: "OpenAI (GPT-class) — free" },
-    { id: "openai-large", label: "OpenAI Large — free" },
-    { id: "mistral", label: "Mistral — free" },
-    { id: "llama", label: "Llama — free" },
-    { id: "deepseek", label: "DeepSeek — free" },
+    { id: "openai", label: "Pollinations · default model" },
+    { id: "openai-large", label: "Pollinations · large model" },
+    { id: "mistral", label: "Pollinations · Mistral" },
+    { id: "llama", label: "Pollinations · Llama" },
+    { id: "deepseek", label: "Pollinations · DeepSeek" },
   ];
 
   const STRINGS = {
@@ -34,7 +34,9 @@
       themeLabel: "Appearance",
       apiEndpointLabel: "API endpoint (OpenAI-compatible)",
       apiKeyLabel: "API key (optional — stays on this device)",
-      settingsNote: "By default CreatorFlow AI uses Pollinations' free public text API — no sign-up, no key. Add your own OpenAI-compatible endpoint and key here to switch providers.",
+      settingsNote: "The default provider is a public third-party service; availability and model routing can change. For private, reliable use, connect your own server endpoint. Never paste secret keys into a public device.",
+      creatorContextLabel: "Your brand / creator brief",
+      creatorContextHint: "Describe your audience, niche, tone, offers, goals and rules. Saved only in this browser.",
       exportChat: "Export this chat",
       done: "Done",
       copy: "Copy",
@@ -66,7 +68,9 @@
       themeLabel: "المظهر",
       apiEndpointLabel: "رابط الـ API (متوافق مع OpenAI)",
       apiKeyLabel: "مفتاح الـ API (اختياري — يبقى على جهازك فقط)",
-      settingsNote: "يستخدم CreatorFlow AI افتراضيًا واجهة Pollinations النصية المجانية — بدون تسجيل وبدون مفتاح. يمكنك إضافة رابط ومفتاح خاصين بك هنا لاستخدام مزود آخر.",
+      settingsNote: "المزوّد الافتراضي خدمة عامة تابعة لطرف ثالث وقد تتغير إتاحتها أو النماذج المستخدمة. للاستخدام الخاص والأكثر موثوقية، اربط خادمك الخاص. لا تلصق مفاتيح سرية على جهاز عام.",
+      creatorContextLabel: "نبذة علامتك التجارية / نشاطك",
+      creatorContextHint: "اكتب جمهورك ومجالك ونبرة المحتوى وعروضك وأهدافك والقواعد المهمة. تُحفظ في هذا المتصفح فقط.",
       exportChat: "تصدير هذه المحادثة",
       done: "تم",
       copy: "نسخ",
@@ -89,7 +93,7 @@
   /** @type {{id:string, title:string, messages:{role:string, content:string}[], createdAt:number}[]} */
   let conversations = [];
   let activeId = null;
-  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general" };
+  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general", creatorContext: "" };
   let abortController = null;
 
   // ---------- Persistence ----------
@@ -396,7 +400,12 @@
     const body = {
       model: settings.model || "openai",
       messages: [
-        { role: "system", content: (AGENTS[settings.agent] || AGENTS.general).prompt + " Respond in the same language as the user's latest message unless they request otherwise." },
+        { role: "system", content: [
+          "You are CreatorFlow AI, a high-quality specialist workspace. Be accurate, practical, structured, and transparent about uncertainty. Never claim to have published, researched live data, generated media, or completed an action unless a connected tool actually did it.",
+          (AGENTS[settings.agent] || AGENTS.general).prompt,
+          "Respond in the same language as the user's latest message unless they request otherwise.",
+          settings.creatorContext ? "USER'S CREATOR / BRAND CONTEXT (user-provided context):\n" + settings.creatorContext.slice(0, 4000) : ""
+        ].filter(Boolean).join("\n\n") },
         ...history.map((m) => ({ role: m.role, content: m.content }))
       ],
       stream: false,
@@ -451,6 +460,7 @@
     el("themeSelect").value = settings.theme;
     el("apiEndpointInput").value = settings.endpoint;
     el("apiKeyInput").value = settings.apiKey;
+    el("creatorContextInput").value = settings.creatorContext || "";
     settingsDialog.showModal();
   }
 
@@ -459,6 +469,7 @@
     settings.theme = el("themeSelect").value;
     settings.endpoint = el("apiEndpointInput").value.trim();
     settings.apiKey = el("apiKeyInput").value.trim();
+    settings.creatorContext = el("creatorContextInput").value.trim().slice(0, 4000);
     saveSettings();
     applyI18n();
     applyTheme();
