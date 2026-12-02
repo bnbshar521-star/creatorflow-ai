@@ -1,18 +1,28 @@
 // Server-side OpenAI-compatible chat proxy for Netlify.
 // Store the provider key in Netlify environment variables, never in browser code.
+const allowedOrigin = process.env.CREATORFLOW_ALLOWED_ORIGIN;
+const corsHeaders = allowedOrigin ? {
+  "Access-Control-Allow-Origin": allowedOrigin,
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin"
+} : {};
+
 const reply = (statusCode, body) => ({
   statusCode,
   headers: {
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": process.env.CREATORFLOW_ALLOWED_ORIGIN || "*",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "POST, OPTIONS"
+    ...corsHeaders
   },
   body: JSON.stringify(body)
 });
 
 export async function handler(event) {
+  const origin = event.headers?.origin || event.headers?.Origin;
+  if (allowedOrigin && origin && origin !== allowedOrigin) {
+    return reply(403, { error: "Origin not allowed." });
+  }
   if (event.httpMethod === "OPTIONS") return reply(204, {});
   if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
   const key = process.env.OPENAI_API_KEY;
