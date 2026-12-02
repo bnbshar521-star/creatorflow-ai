@@ -150,6 +150,7 @@
     });
     el("langToggleLabel").textContent = settings.lang === "ar" ? "EN" : "AR";
     renderSuggestions();
+    populateAgents();
   }
 
   // ---------- Theme ----------
