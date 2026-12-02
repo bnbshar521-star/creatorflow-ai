@@ -9,6 +9,7 @@
 
   const STORAGE_KEY = "creatorflow.conversations.v1";
   const SETTINGS_KEY = "creatorflow.settings.v1";
+  const PROJECTS_KEY = "creatorflow.projects.v1";
   const DEFAULT_ENDPOINT = "https://text.pollinations.ai/openai";
 
   const MODELS = [
@@ -94,6 +95,8 @@
 
   /** @type {{id:string, title:string, messages:{role:string, content:string}[], createdAt:number}[]} */
   let conversations = [];
+  let projects = [];
+  let selectedProjectId = "all";
   let activeId = null;
   let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general", creatorContext: "" };
   let abortController = null;
@@ -107,8 +110,12 @@
     } catch { conversations = []; }
     try {
       settings = { ...settings, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      projects = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]");
+      selectedProjectId = settings.selectedProjectId || "all";
     } catch { /* keep defaults */ }
   }
+
+  function saveProjects() { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); }
 
   function saveConversations() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
@@ -205,6 +212,25 @@
     select.value = AGENTS[settings.agent] ? settings.agent : "general";
   }
 
+  function populateProjects() {
+    const select = el("projectSelect");
+    select.innerHTML = '<option value="all">All chats</option>';
+    projects.forEach((p) => { const option = document.createElement("option"); option.value = p.id; option.textContent = p.name; select.appendChild(option); });
+    if (selectedProjectId !== "all" && !projects.some((p) => p.id === selectedProjectId)) selectedProjectId = "all";
+    select.value = selectedProjectId;
+  }
+
+  function createProject() {
+    const name = prompt("Project name");
+    if (!name || !name.trim()) return;
+    const brief = prompt("Project brief (optional)") || "";
+    const project = { id: crypto.randomUUID(), name: name.trim().slice(0, 60), brief: brief.trim().slice(0, 4000), createdAt: Date.now() };
+    projects.unshift(project); selectedProjectId = project.id; settings.selectedProjectId = project.id;
+    saveProjects(); saveSettings(); populateProjects();
+    const conv = { id: crypto.randomUUID(), title: t("untitledChat"), messages: [], createdAt: Date.now(), projectId: project.id };
+    conversations.unshift(conv); activeId = conv.id; saveConversations(); renderChatList(); renderMessages();
+  }
+
   // ---------- Conversations ----------
 
 
@@ -213,7 +239,7 @@
   }
 
   function createConversation() {
-    const conv = { id: crypto.randomUUID(), title: t("untitledChat"), messages: [], createdAt: Date.now() };
+    const conv = { id: crypto.randomUUID(), title: t("untitledChat"), messages: [], createdAt: Date.now(), projectId: selectedProjectId === "all" ? null : selectedProjectId };
     conversations.unshift(conv);
     activeId = conv.id;
     saveConversations();
@@ -243,7 +269,7 @@
     chatListEl.innerHTML = "";
     const q = filter.trim().toLowerCase();
     conversations
-      .filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => String(m.content || "").toLowerCase().includes(q)))
+      .filter((c) => (selectedProjectId === "all" || c.projectId === selectedProjectId) && (!q || c.title.toLowerCase().includes(q) || c.messages.some((m) => String(m.content || "").toLowerCase().includes(q))))
       .forEach((c) => {
         const item = document.createElement("div");
         item.className = "chat-item" + (c.id === activeId ? " active" : "");
@@ -603,6 +629,8 @@
     stopBtn.addEventListener("click", stopGeneration);
 
     el("newChatBtn").addEventListener("click", createConversation);
+    el("newProjectBtn").addEventListener("click", createProject);
+    el("projectSelect").addEventListener("change", () => { selectedProjectId = el("projectSelect").value; settings.selectedProjectId = selectedProjectId; saveSettings(); const c = conversations.find((x) => selectedProjectId === "all" || x.projectId === selectedProjectId); activeId = c ? c.id : null; renderChatList(searchInput.value); renderMessages(); });
     el("sidebarOpenBtn").addEventListener("click", openSidebar);
     el("sidebarCloseBtn").addEventListener("click", closeSidebar);
     el("backdrop").addEventListener("click", closeSidebar);
@@ -654,7 +682,8 @@
     applyTheme();
     populateModels();
     populateAgents();
-    if (conversations.length) activeId = conversations[0].id;
+    populateProjects();
+    if (conversations.length) activeId = (conversations.find((c) => selectedProjectId === "all" || c.projectId === selectedProjectId) || {}).id || null;
     renderChatList();
     renderMessages();
     wireEvents();
