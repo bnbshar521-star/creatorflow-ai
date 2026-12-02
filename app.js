@@ -236,7 +236,7 @@
     chatListEl.innerHTML = "";
     const q = filter.trim().toLowerCase();
     conversations
-      .filter((c) => !q || c.title.toLowerCase().includes(q))
+      .filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => String(m.content || "").toLowerCase().includes(q)))
       .forEach((c) => {
         const item = document.createElement("div");
         item.className = "chat-item" + (c.id === activeId ? " active" : "");
@@ -303,13 +303,14 @@
     if (message.role === "assistant" && !message.pending) {
       const actions = document.createElement("div");
       actions.className = "msg-actions";
-      actions.innerHTML = `<button type="button" data-action="copy">${t("copy")}</button>`;
+      actions.innerHTML = `<button type="button" data-action="copy">${t("copy")}</button><button type="button" data-action="regenerate">${t("regenerate")}</button>`;
       col.appendChild(actions);
       actions.querySelector('[data-action="copy"]').addEventListener("click", (e) => {
         navigator.clipboard.writeText(message.content);
         e.currentTarget.textContent = t("copied");
         setTimeout(() => { e.currentTarget.textContent = t("copy"); }, 1200);
       });
+      actions.querySelector('[data-action="regenerate"]').addEventListener("click", () => regenerateResponse(index));
     }
 
     wrap.appendChild(avatar);
@@ -385,6 +386,30 @@
     setSending(false);
   }
 
+  async function regenerateResponse(index) {
+    const conv = getActive();
+    if (!conv || sendBtn.disabled || !conv.messages[index] || conv.messages[index].role !== "assistant") return;
+    const target = conv.messages[index];
+    const history = conv.messages.slice(0, index);
+    if (!history.some((m) => m.role === "user")) return;
+    target.content = "";
+    target.pending = true;
+    target.error = false;
+    renderMessages();
+    renderPendingBubble();
+    setSending(true);
+    try {
+      target.content = await callModel(history);
+    } catch (err) {
+      target.content = t("errorPrefix") + (err && err.message ? err.message : String(err));
+      target.error = true;
+    }
+    target.pending = false;
+    saveConversations();
+    renderMessages();
+    setSending(false);
+  }
+
   function renderPendingBubble() {
     const last = messagesEl.querySelector(".msg.assistant:last-child .bubble");
     if (last) last.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
@@ -394,6 +419,7 @@
   function setSending(isSending) {
     sendBtn.classList.toggle("hidden", isSending);
     stopBtn.classList.toggle("hidden", !isSending);
+    sendBtn.disabled = isSending;
     promptInput.disabled = isSending;
   }
 
