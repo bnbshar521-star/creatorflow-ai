@@ -435,6 +435,10 @@
     e.preventDefault();
     const promptText = promptInput.value.trim();
     if ((!promptText && !pendingFiles.length) || sendBtn.disabled) return;
+    if (webSearchToggle?.checked && !promptText) {
+      alert(settings.lang === "ar" ? "اكتب عبارة البحث أولاً؛ لن نرسل محتوى الملفات المرفقة إلى محرك البحث." : "Enter a search query first. Attached file contents will not be sent to the search provider.");
+      return;
+    }
     const fileContext = pendingFiles.map((file) =>
       `\n\n--- ${t("fileContextLabel")}: ${file.name} ---\n${file.content}\n--- End of ${file.name} ---`
     ).join("");
@@ -471,7 +475,7 @@
     try {
       let researchContext = "";
       if (webSearchToggle?.checked) {
-        researchContext = await searchWeb(text);
+        researchContext = await searchWeb(promptText);
         userMessage.researchContext = researchContext;
       }
       const reply = await callModel(conv.messages.slice(0, -1), researchContext);
