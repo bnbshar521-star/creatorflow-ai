@@ -25,3 +25,9 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Attach up to 5 plain-text files per message: `.txt`, `.md`, `.csv`, and `.json`.
 - Each file is limited to 1 MB. Text is read in the browser and included in the message context; files are not uploaded to the server or saved separately by the app.
 - Treat attached content as untrusted reference material. PDF, Word, images, and spreadsheet binary formats are not supported by this basic reader.
+
+
+## Project workspaces
+- Create local workspaces with a name and optional project brief.
+- Chats are grouped by the selected workspace and each project brief is included in the AI system context.
+- Projects, chats, and settings stay in this browser profile; there are no accounts or cloud sync.
