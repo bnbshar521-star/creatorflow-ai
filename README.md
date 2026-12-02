@@ -31,3 +31,10 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Create local workspaces with a name and optional project brief.
 - Chats are grouped by the selected workspace and each project brief is included in the AI system context.
 - Projects, chats, and settings stay in this browser profile; there are no accounts or cloud sync.
+
+
+## Response quality safeguards
+- The assistant prompt prioritizes factual accuracy, explicit uncertainty, and user constraints.
+- It is instructed not to fabricate citations, current research, platform policies, metrics, or completed actions.
+- Numeric estimates should disclose assumptions; ambiguous tasks should trigger one focused clarification when necessary.
+- A lower generation temperature is requested for more consistent answers. Actual quality still depends on the selected model and provider; these safeguards do not guarantee correctness.
