@@ -527,7 +527,8 @@
           "You are CreatorFlow AI, a high-quality specialist workspace. Be accurate, practical, structured, and transparent about uncertainty. Never claim to have published, researched live data, generated media, or completed an action unless a connected tool actually did it.",
           (AGENTS[settings.agent] || AGENTS.general).prompt,
           "Respond in the same language as the user's latest message unless they request otherwise.",
-          settings.creatorContext ? "USER'S CREATOR / BRAND CONTEXT (user-provided context):\n" + settings.creatorContext.slice(0, 4000) : ""
+          settings.creatorContext ? "USER CREATOR CONTEXT:\n" + settings.creatorContext.slice(0, 4000) : "",
+          (() => { const p = projects.find((item) => item.id === getActive()?.projectId); return p ? "CURRENT PROJECT: " + p.name + (p.brief ? "\nPROJECT BRIEF:\n" + p.brief.slice(0, 4000) : "") : ""; })()
         ].filter(Boolean).join("\n\n") },
         ...history.map((m) => ({ role: m.role, content: m.content }))
       ],
