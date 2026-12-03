@@ -972,3 +972,31 @@ html[lang="ar"] .bubble{font-size:16px;line-height:1.95;word-spacing:.015em}
   background:transparent;
   border:0;
 }
+
+
+/* Final override: keep all message actions flat and icon-sized on desktop and mobile */
+.msg-actions button.action-icon-btn,
+.msg-actions button.action-icon-btn:hover,
+.msg-actions button.action-icon-btn:active,
+.msg-actions button.action-icon-btn.is-selected,
+.msg-actions button.action-icon-btn.is-copied{
+  width:28px !important;
+  min-width:28px !important;
+  height:28px !important;
+  padding:0 !important;
+  border:0 !important;
+  border-radius:4px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  transform:none !important;
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+}
+.msg-actions button.action-icon-btn:hover{color:#EAF3FF !important}
+.msg-actions button.feedback-btn{font-size:15px !important;opacity:.72;filter:grayscale(.12)}
+.msg-actions button.feedback-btn.is-selected{color:#79B5FF !important;opacity:1;filter:none}
+.msg-actions .action-divider{display:none !important}
+@media (hover:none),(pointer:coarse){
+  .msg-actions button.action-icon-btn{width:28px !important;height:28px !important;min-width:28px !important}
+}
