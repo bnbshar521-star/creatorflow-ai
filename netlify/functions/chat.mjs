@@ -32,7 +32,7 @@ export async function handler(event) {
   if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 40) {
     return reply(400, { error: "A valid conversation of 1–40 messages is required." });
   }
-  if (typeof event.body === "string" && event.body.length > 9_000_000) {
+  if (typeof event.body === "string" && event.body.length > 5_500_000) {
     return reply(413, { error: "Request is too large. Reduce the number or size of attached images." });
   }
   let imageCount = 0;
@@ -50,7 +50,7 @@ export async function handler(event) {
       const url = part?.image_url?.url;
       if (part?.type === "image_url" && typeof url === "string" &&
           /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) &&
-          url.length <= 2_800_000 && imageCount < 3 && totalImageChars + url.length <= 8_400_000) {
+          url.length <= 1_400_000 && imageCount < 3 && totalImageChars + url.length <= 4_200_000) {
         imageCount += 1;
         totalImageChars += url.length;
         parts.push({ type: "image_url", image_url: { url } });
