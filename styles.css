@@ -1392,3 +1392,71 @@ html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
   #promptInput{font-size:11.5px!important;min-height:30px!important}
   .attach-btn,.send-btn,.stop-btn{width:29px!important;height:29px!important;min-width:29px!important}
 }
+
+
+/* Symmetric feedback controls and a slimmer message composer */
+.msg-actions{
+  align-items:center!important;
+  justify-content:flex-start!important;
+  gap:6px!important;
+}
+.msg-actions .action-icon-btn{
+  box-sizing:border-box!important;
+  vertical-align:middle!important;
+  line-height:0!important;
+}
+.msg-actions .action-icon-btn svg{
+  display:block!important;
+  margin:auto!important;
+  overflow:visible!important;
+}
+.msg-actions .dislike-action svg{
+  transform:rotate(180deg)!important;
+  transform-origin:50% 50%!important;
+}
+.composer{
+  padding-top:7px!important;
+  padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;
+}
+.composer-inner{
+  min-height:43px!important;
+  padding:4px 7px!important;
+  gap:5px!important;
+  border-radius:16px!important;
+}
+#promptInput{
+  min-height:27px!important;
+  max-height:100px!important;
+  font-size:11px!important;
+  line-height:1.4!important;
+  padding:3px 0!important;
+}
+#promptInput::placeholder{
+  font-size:10.5px!important;
+  opacity:.72!important;
+}
+.attach-btn,.send-btn,.stop-btn{
+  width:26px!important;
+  height:26px!important;
+  min-width:26px!important;
+  min-height:26px!important;
+}
+.attach-btn .icon,.send-btn .icon,.stop-btn .icon{
+  width:14px!important;
+  height:14px!important;
+}
+.composer-hint{
+  font-size:9px!important;
+  margin-top:4px!important;
+}
+@media(max-width:560px){
+  .composer{
+    padding-top:6px!important;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))!important;
+  }
+  .composer-inner{min-height:41px!important;padding:4px 6px!important}
+  #promptInput{font-size:10.5px!important;min-height:25px!important}
+  #promptInput::placeholder{font-size:10px!important}
+  .attach-btn,.send-btn,.stop-btn{width:25px!important;height:25px!important;min-width:25px!important;min-height:25px!important}
+  .attach-btn .icon,.send-btn .icon,.stop-btn .icon{width:13px!important;height:13px!important}
+}
