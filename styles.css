@@ -1000,3 +1000,76 @@ html[lang="ar"] .bubble{font-size:16px;line-height:1.95;word-spacing:.015em}
 @media (hover:none),(pointer:coarse){
   .msg-actions button.action-icon-btn{width:28px !important;height:28px !important;min-width:28px !important}
 }
+
+
+/* CreatorFlow message actions — one consistent icon system */
+.msg-actions{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  flex-wrap:nowrap!important;
+  gap:10px!important;
+  min-height:32px!important;
+  opacity:1!important;
+}
+.msg-actions button.action-icon-btn,
+.msg-actions button.action-icon-btn:hover,
+.msg-actions button.action-icon-btn:active,
+.msg-actions button.action-icon-btn.is-selected,
+.msg-actions button.action-icon-btn.is-copied{
+  box-sizing:border-box!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  flex:0 0 32px!important;
+  width:32px!important;
+  min-width:32px!important;
+  max-width:32px!important;
+  height:32px!important;
+  min-height:32px!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:7px!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  transform:none!important;
+  color:#AAB6C8!important;
+  opacity:1!important;
+  filter:none!important;
+  cursor:pointer!important;
+}
+.msg-actions button.action-icon-btn svg{
+  display:block!important;
+  width:19px!important;
+  height:19px!important;
+  flex:0 0 19px!important;
+  fill:none!important;
+  stroke:currentColor!important;
+  stroke-width:1.8!important;
+  stroke-linecap:round!important;
+  stroke-linejoin:round!important;
+}
+.msg-actions button.action-icon-btn:hover{
+  color:#F0F5FC!important;
+  background:rgba(145,170,205,.09)!important;
+}
+.msg-actions button.action-icon-btn.is-selected{
+  color:#72AEF8!important;
+  background:rgba(54,125,210,.13)!important;
+}
+.msg-actions button.action-icon-btn.is-copied{color:#72AEF8!important}
+.msg-actions .action-divider{display:none!important}
+.msg-actions button.action-icon-btn:focus-visible{
+  outline:2px solid rgba(114,174,248,.7)!important;
+  outline-offset:2px!important;
+}
+@media(max-width:560px){
+  .msg-actions{gap:10px!important}
+  .msg-actions button.action-icon-btn,
+  .msg-actions button.action-icon-btn:hover,
+  .msg-actions button.action-icon-btn.is-selected,
+  .msg-actions button.action-icon-btn.is-copied{
+    flex-basis:32px!important;width:32px!important;min-width:32px!important;height:32px!important;
+  }
+}
