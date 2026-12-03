@@ -952,6 +952,25 @@
     ].join("\n");
   }
 
+  // Build a compact, extractive memory from older turns. Full history remains saved.
+  // The model receives this memory plus the latest 30 messages on every request.
+  function buildConversationMemory(history) {
+    const older = (Array.isArray(history) ? history : []).slice(0, -30);
+    if (!older.length) return "";
+    const selected = older.length <= 15
+      ? older
+      : [older.find((message) => message.role === "user"), ...older.slice(-14)].filter(Boolean);
+    const lines = selected.map((message) => {
+      const role = message.role === "user" ? "User" : "CreatorFlow";
+      const content = String(message.content || "").replace(/\s+/g, " ").trim();
+      return content ? role + ": " + content.slice(0, 420) : "";
+    }).filter(Boolean);
+    const prefix = older.length > selected.length
+      ? "[Earlier conversation memory; selected excerpts, not a complete transcript]\n"
+      : "[Earlier conversation context]\n";
+    return (prefix + lines.join("\n")).slice(0, 6500);
+  }
+
   async function callModel(history, researchContext = "") {
     const endpoint = DEFAULT_ENDPOINT;
     abortController = new AbortController();
@@ -998,7 +1017,7 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${sessionData.session.access_token}`,
       },
-      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000), idempotencyKey: crypto.randomUUID() }),
+      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000), conversationSummary: buildConversationMemory(history), idempotencyKey: crypto.randomUUID() }),
       signal: abortController.signal,
     });
 
