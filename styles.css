@@ -1073,3 +1073,44 @@ html[lang="ar"] .bubble{font-size:16px;line-height:1.95;word-spacing:.015em}
     flex-basis:32px!important;width:32px!important;min-width:32px!important;height:32px!important;
   }
 }
+
+
+/* CreatorFlow workspace polish: stable dark theme and wider conversation */
+:root{
+  color-scheme:dark;
+  --bg:#030405;--bg-elevated:#080A0D;--surface:#0A0D12;--surface-hover:#111821;
+  --border:#1B2634;--text:#F7F9FC;--text-muted:#9AA8BA;--accent:#123F82;
+  --accent-ink:#FFFFFF;--ai-bubble:#080A0D;--ai-accent:#FFFFFF;
+}
+html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
+.main{width:100%;height:100dvh;min-width:0}
+.chat-scroll{width:100%;min-width:0}
+.messages{width:100%;max-width:1080px!important;padding-inline:clamp(16px,3vw,34px)!important;margin-inline:auto}
+.bubble-col{max-width:88%!important}
+.msg.user .bubble{background:#123F82!important;color:#FFF!important;border:1px solid rgba(75,139,225,.22)!important;border-radius:18px 18px 5px 18px!important;box-shadow:0 5px 20px rgba(0,0,0,.22)}
+.msg.assistant .bubble{background:#080A0D!important;color:#F7F9FC!important;border:1px solid #141A23!important;border-radius:5px 18px 18px 18px!important;box-shadow:none!important}
+.msg.assistant .bubble :is(p,li,span,strong,em,blockquote,code,pre,h1,h2,h3,h4){color:inherit}
+.composer{background:linear-gradient(180deg,rgba(3,4,5,0),#030405 24%)!important}
+.composer-inner{max-width:1080px!important;background:#090C11!important;border:1px solid #202D40!important}
+#promptInput{color:#FFF!important;caret-color:#6EA9FF}
+#promptInput::placeholder{color:#8291A7!important}
+.composer-hint,.research-toggle{max-width:1080px!important}
+.empty-state h1{color:#FFF!important}.empty-state p{color:#9AA8BA!important}
+.suggestion-card{background:#090D13!important;border-color:#1B2634!important;color:#F4F7FC!important}
+.topbar{background:#030405!important}
+@media(max-width:860px){.messages{max-width:100%!important;padding-inline:14px!important}.bubble-col{max-width:92%!important}}
+
+/* Light appearance is readable and never hides/rebuilds the conversation. */
+:root[data-theme="light"]{
+  color-scheme:light;--bg:#F5F7FB;--bg-elevated:#FFF;--surface:#FFF;--surface-hover:#EAF0F8;
+  --border:#D8E1ED;--text:#172235;--text-muted:#68778C;--accent:#174A91;
+  --accent-ink:#FFF;--ai-bubble:#FFF;--ai-accent:#286FC4;
+}
+:root[data-theme="light"] body,:root[data-theme="light"] .app,:root[data-theme="light"] .main,:root[data-theme="light"] .chat-scroll{background:#F5F7FB!important;color:#172235}
+:root[data-theme="light"] .topbar,:root[data-theme="light"] .composer{background:#F5F7FB!important}
+:root[data-theme="light"] .msg.assistant .bubble{background:#FFF!important;color:#172235!important;border-color:#DCE4EF!important}
+:root[data-theme="light"] .composer-inner{background:#FFF!important;border-color:#D8E1ED!important}
+:root[data-theme="light"] #promptInput{color:#172235!important}
+:root[data-theme="light"] .empty-state h1{color:#172235!important}
+:root[data-theme="light"] .empty-state p{color:#68778C!important}
+:root[data-theme="light"] .suggestion-card{background:#FFF!important;color:#172235!important;border-color:#D8E1ED!important}
