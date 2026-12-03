@@ -99,3 +99,9 @@ The browser uses only the Supabase project URL and publishable key. Never expose
 - Subsequent project/conversation changes are synchronized to the signed-in user's rows.
 - Image binary attachments are not stored in the cloud conversation history; text and other supported message metadata are saved.
 - If cloud access is temporarily unavailable, the browser cache remains available and a status notice is shown.
+
+## Task lifecycle tracking
+
+The connected Supabase project now includes `public.agent_tasks`, with idempotent task creation and guarded status transitions. The Cloudflare Pages chat handler records a task lifecycle only when the server-side `SUPABASE_SERVICE_ROLE_KEY` secret is configured. Add that secret in Cloudflare Pages → Settings → Variables and Secrets (production and preview as needed), then redeploy. Never add it to GitHub or browser code.
+
+The task lifecycle is an audit/state layer around the current synchronous chat request. It does **not** yet provide independent autonomous agents, a background queue consumer, image/video generation, billing, or payment processing. The current AI runtime is one Cloudflare Workers AI model with server-side specialist routing. These capabilities require separate providers/workers and must not be represented as active until integrated and tested.
