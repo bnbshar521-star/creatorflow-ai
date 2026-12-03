@@ -1,8 +1,7 @@
 /* CreatorFlow AI — app logic
-   No build step, no backend required. Conversations persist in localStorage.
-   By default, replies come from Pollinations' free, keyless text API:
-   https://text.pollinations.ai/openai (OpenAI-compatible). Swap the endpoint
-   and key in Settings to use any other OpenAI-compatible provider. */
+   Google-only Supabase Auth with per-user cloud projects and conversations.
+   Browser storage remains a per-account offline cache. AI replies use the
+   configured OpenAI-compatible endpoint. */
 
 (() => {
   "use strict";
@@ -272,15 +271,17 @@
     message.textContent = "";
     button.disabled = true;
     button.classList.add("is-loading");
-    const { error } = await supabaseClient.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: window.location.origin + window.location.pathname,
-        queryParams: { prompt: "select_account" }
-      }
-    });
-    if (error) {
-      message.textContent = error.message;
+    try {
+      const { error } = await supabaseClient.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: window.location.origin + window.location.pathname,
+          queryParams: { prompt: "select_account" }
+        }
+      });
+      if (error) throw error;
+    } catch (error) {
+      message.textContent = error?.message || "Google sign-in could not start.";
       button.disabled = false;
       button.classList.remove("is-loading");
     }
@@ -289,6 +290,12 @@
   async function handleAuthSession(session) {
     const user = session?.user || null;
     const authScreen = el("authScreen");
+    if (user && user.app_metadata?.provider !== "google" && !(user.identities || []).some((identity) => identity.provider === "google")) {
+      await supabaseClient.auth.signOut();
+      const message = el("authMessage");
+      if (message) message.textContent = "CreatorFlow accepts Google accounts only. Please continue with Google.";
+      return;
+    }
     if (!user) {
       authUser = null;
       cloudReady = false;
