@@ -15,6 +15,22 @@ class_name = "MessageAnalysisAgent"
 name = "INTENT_ANALYZER"
 class_name = "IntentUnderstandingAgent"
 
+[[durable_objects.bindings]]
+name = "RESEARCH_ANALYST"
+class_name = "ResearchAnalystAgent"
+
+[[durable_objects.bindings]]
+name = "FACT_CHECKER"
+class_name = "FactCheckerAgent"
+
+[[durable_objects.bindings]]
+name = "QUALITY_CONTROLLER"
+class_name = "QualityControllerAgent"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ResearchAnalystAgent", "FactCheckerAgent", "QualityControllerAgent"]
