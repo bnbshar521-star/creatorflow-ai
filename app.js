@@ -669,7 +669,42 @@
 
   function wireEvents() {
     composerForm.addEventListener("submit", handleSend);
-    el("attachBtn").addEventListener("click", () => fileInput.click());
+    const attachBtn = el("attachBtn");
+    const attachMenu = el("attachMenu");
+    const accountMenuBtn = el("accountMenuBtn");
+    const accountMenu = el("accountMenu");
+    const closeMenus = () => {
+      attachMenu?.classList.add("hidden");
+      accountMenu?.classList.add("hidden");
+      attachBtn?.setAttribute("aria-expanded","false");
+      accountMenuBtn?.setAttribute("aria-expanded","false");
+    };
+    attachBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const opening = attachMenu.classList.contains("hidden");
+      closeMenus();
+      attachMenu.classList.toggle("hidden", !opening);
+      attachBtn.setAttribute("aria-expanded", String(opening));
+    });
+    el("addFilesBtn")?.addEventListener("click", () => { closeMenus(); fileInput.click(); });
+    el("addImagesBtn")?.addEventListener("click", () => { closeMenus(); el("imageInput").click(); });
+    el("imageInput")?.addEventListener("change", () => {
+      if (el("imageInput").files.length) alert(settings.lang === "ar" ? "رفع الصور وتحليلها قيد الربط حالياً، ولم يتم إرسال الصور إلى الذكاء الاصطناعي بعد." : "Image upload and analysis are being connected; images are not sent to the AI yet.");
+      el("imageInput").value = "";
+    });
+    accountMenuBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const opening = accountMenu.classList.contains("hidden");
+      closeMenus();
+      accountMenu.classList.toggle("hidden", !opening);
+      accountMenuBtn.setAttribute("aria-expanded", String(opening));
+    });
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".attach-menu-wrap,.account-menu-wrap")) closeMenus();
+    });
+    el("accountSettingsBtn")?.addEventListener("click", () => { closeMenus(); openSettings(); });
+    el("profileMenuBtn")?.addEventListener("click", () => { closeMenus(); alert(settings.lang === "ar" ? "إدارة الملف الشخصي ستتوفر بعد ربط نظام الحسابات." : "Profile management will be available after account services are connected."); });
+    el("billingMenuBtn")?.addEventListener("click", () => { closeMenus(); alert(settings.lang === "ar" ? "الاشتراكات والرصيد ستتوفر بعد بناء نظام الفوترة." : "Plans and credits will be available after billing is implemented."); });
     fileInput.addEventListener("change", () => addSelectedFiles(fileInput.files));
     promptInput.addEventListener("input", autoResize);
     promptInput.addEventListener("keydown", (e) => {
