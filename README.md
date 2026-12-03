@@ -75,4 +75,4 @@ The database schema is in `supabase/schema.sql`. It creates:
 5. Keep the **service_role / secret** key private. Never paste it into the browser, GitHub, or chat.
 6. Configure Auth → URL Configuration with the deployed CreatorFlow site URL as the Site URL and add the exact deployed URL to Redirect URLs.
 
-**Important:** The schema is committed, but cloud sync and sign-in are not active yet. They will only be enabled after the Supabase project URL and public anon/publishable key are configured and the client integration is completed. Until then, the app continues using browser-local storage. Do not assume data is backed up to the cloud.
+**Database status (2026-12-03):** The schema has been applied to the connected `CreatorFlow AI` Supabase project and verified. The `profiles`, `projects`, and `conversations` tables exist with RLS enabled. The frontend sign-in and cloud-sync integration is a separate remaining implementation step; until that is completed, the website continues using browser-local storage. Do not assume existing browser data is backed up to the cloud.
