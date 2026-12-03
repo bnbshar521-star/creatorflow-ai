@@ -734,6 +734,11 @@
       }
     });
 
+    el("historyNavBtn")?.addEventListener("click", () => { closeSidebar(); chatListEl.scrollIntoView({behavior:"smooth",block:"nearest"}); });
+    el("projectsNavBtn")?.addEventListener("click", () => { closeSidebar(); el("projectSelect").focus(); });
+    el("libraryNavBtn")?.addEventListener("click", () => { closeSidebar(); alert(settings.lang === "ar" ? "المكتبة قيد التطوير، وستُضاف إليها ملفاتك ونتائجك لاحقاً." : "Your library is not connected yet. Saved files and results will appear here once implemented."); });
+    el("toolsNavBtn")?.addEventListener("click", () => { closeSidebar(); alert(settings.lang === "ar" ? "استكشاف الأدوات قيد التطوير." : "Tool discovery is coming as the specialist tools are connected."); });
+    el("pricingNavBtn")?.addEventListener("click", () => { closeSidebar(); alert(settings.lang === "ar" ? "نظام الخطط والدفع لم يُربط بعد." : "Plans and billing are not connected yet."); });
     el("settingsBtn").addEventListener("click", openSettings);
     settingsDialog.addEventListener("close", applySettingsFromDialog);
     el("exportChatBtn").addEventListener("click", exportActiveChat);
