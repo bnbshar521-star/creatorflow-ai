@@ -115,7 +115,8 @@ async function callIndependentAgent(namespace, actorName, payload) {
   const response = await stub.fetch("https://creatorflow-agent.internal/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "Independent agent request failed.");
@@ -230,11 +231,15 @@ export async function onRequestPost({ request, env }) {
     const agentPayload = {
       latestUserMessage,
       recentHistory: safeMessages.slice(-8),
-      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : ""
+      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
+      researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
     };
-    const [analysisOutcome, intentOutcome] = await Promise.allSettled([
+    const [analysisOutcome, intentOutcome, researchOutcome] = await Promise.allSettled([
       callIndependentAgent(env.MESSAGE_ANALYZER, actorName, agentPayload),
-      callIndependentAgent(env.INTENT_ANALYZER, actorName, agentPayload)
+      callIndependentAgent(env.INTENT_ANALYZER, actorName, agentPayload),
+      agentPayload.researchContext && env.RESEARCH_ANALYST
+        ? callIndependentAgent(env.RESEARCH_ANALYST, actorName, agentPayload)
+        : Promise.resolve(null)
     ]);
     if (analysisOutcome.status === "fulfilled") {
       independentAgents.results.message_analysis = analysisOutcome.value;
@@ -244,7 +249,11 @@ export async function onRequestPost({ request, env }) {
       independentAgents.results.intent_understanding = intentOutcome.value;
       independentAgents.used.push("intent_understanding");
     }
-    independentAgents.status = independentAgents.used.length === 2 ? "complete"
+    if (researchOutcome.status === "fulfilled" && researchOutcome.value) {
+      independentAgents.results.research_analysis = researchOutcome.value;
+      independentAgents.used.push("research_analyst");
+    }
+    independentAgents.status = independentAgents.used.length >= 2 ? "complete"
       : independentAgents.used.length === 1 ? "partial" : "unavailable";
   } else if (hasIndependentAgentBindings) {
     independentAgents.status = "skipped_simple_message";
@@ -281,9 +290,61 @@ export async function onRequestPost({ request, env }) {
       chat_template_kwargs: { enable_thinking: false }
     });
 
-    const reply = result?.response || result?.choices?.[0]?.message?.content;
+    let reply = result?.response || result?.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) {
       return json({ error: "Workers AI returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
+    }
+
+    let reviewStatus = "not_configured";
+    if (!isSimpleAcknowledgement(latestUserMessage) && env.FACT_CHECKER && env.QUALITY_CONTROLLER) {
+      const reviewConversationId = typeof body?.conversationId === "string" &&
+        /^[A-Za-z0-9._:-]{1,100}$/.test(body.conversationId) ? body.conversationId : "default";
+      const reviewActorName = `${verifiedUser.id}:${reviewConversationId}`;
+      const reviewPayload = {
+        latestUserMessage,
+        recentHistory: safeMessages.slice(-8),
+        conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
+        researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : "",
+        draftReply: reply.trim()
+      };
+      const [factOutcome, qualityOutcome] = await Promise.allSettled([
+        callIndependentAgent(env.FACT_CHECKER, reviewActorName, reviewPayload),
+        callIndependentAgent(env.QUALITY_CONTROLLER, reviewActorName, reviewPayload)
+      ]);
+      const findings = {};
+      if (factOutcome.status === "fulfilled") findings.fact_check = factOutcome.value.result;
+      if (qualityOutcome.status === "fulfilled") findings.quality_control = qualityOutcome.value.result;
+      const needsRevision =
+        findings.fact_check?.verdict === "needs_revision" ||
+        findings.fact_check?.verdict === "insufficient_evidence" ||
+        findings.quality_control?.verdict === "needs_revision";
+      reviewStatus = Object.keys(findings).length === 2 ? (needsRevision ? "revision_requested" : "reviewed")
+        : Object.keys(findings).length ? "partial" : "unavailable";
+
+      if (needsRevision && Object.keys(findings).length) {
+        try {
+          const revised = await env.AI.run(MODEL, {
+            messages: [
+              { role: "system", content: [
+                "You are CreatorFlow AI's central editor. Revise the draft using the independent review findings.",
+                "Fix factual errors only when supported by supplied evidence. Never invent facts or sources.",
+                "If evidence is insufficient, qualify the claim or say it remains unverified.",
+                "Preserve the requested format and language. Return only the revised deliverable.",
+                "REVIEW FINDINGS: " + JSON.stringify(findings).slice(0, 5000)
+              ].join("\n\n") },
+              { role: "user", content: "USER REQUEST:\n" + latestUserMessage + "\n\nORIGINAL DRAFT:\n" + reply.trim() }
+            ],
+            temperature: 0.15, max_tokens: 1600,
+            chat_template_kwargs: { enable_thinking: false }
+          });
+          const revisedReply = revised?.response || revised?.choices?.[0]?.message?.content;
+          if (typeof revisedReply === "string" && revisedReply.trim()) reply = revisedReply.trim();
+        } catch { /* Preserve the draft if optional revision is unavailable. */ }
+      }
+      independentAgents.results.fact_check = factOutcome.status === "fulfilled" ? factOutcome.value : { status: "unavailable" };
+      independentAgents.results.quality_control = qualityOutcome.status === "fulfilled" ? qualityOutcome.value : { status: "unavailable" };
+      if (factOutcome.status === "fulfilled") independentAgents.used.push("fact_checker");
+      if (qualityOutcome.status === "fulfilled") independentAgents.used.push("quality_controller");
     }
     if (task?.id) {
       try {
@@ -307,6 +368,7 @@ export async function onRequestPost({ request, env }) {
       task_id: task?.id || null,
       task_tracking: task?.id ? "enabled" : "not_configured",
       multi_agent_status: independentAgents.status,
+      review_status: reviewStatus,
       agents_used: independentAgents.used
     }, 200, origin);
   } catch (error) {
