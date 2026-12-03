@@ -1239,3 +1239,71 @@ html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
   .msg.assistant .bubble :is(p,li,blockquote,td,th){font-size:11.5px!important;line-height:1.65!important}
   .msg.user .bubble{font-size:11.5px!important}
 }
+
+
+/* Final visual balance: wider canvas, compact controls, refined small typography */
+.messages{
+  width:100%!important;
+  max-width:100%!important;
+  padding-inline:clamp(8px,1.6vw,22px)!important;
+  gap:16px!important;
+}
+.msg.assistant .bubble-col{
+  max-width:calc(100% - 38px)!important;
+}
+.msg.assistant .bubble{
+  padding:10px 13px!important;
+  font-size:12px!important;
+  line-height:1.68!important;
+}
+.msg.assistant .bubble :is(p,li,blockquote,td,th){
+  font-size:12px!important;
+  line-height:1.68!important;
+}
+.msg.user .bubble{
+  font-size:12px!important;
+  line-height:1.58!important;
+  padding:8px 12px!important;
+}
+.msg-actions{
+  gap:5px!important;
+  min-height:27px!important;
+}
+.msg-actions button.action-icon-btn,
+.msg-actions button.action-icon-btn:hover,
+.msg-actions button.action-icon-btn:active,
+.msg-actions button.action-icon-btn.is-selected,
+.msg-actions button.action-icon-btn.is-copied{
+  flex:0 0 27px!important;
+  width:27px!important;
+  min-width:27px!important;
+  max-width:27px!important;
+  height:27px!important;
+  min-height:27px!important;
+  border-radius:6px!important;
+}
+.msg-actions button.action-icon-btn svg{
+  width:16px!important;
+  height:16px!important;
+  flex-basis:16px!important;
+}
+@media(max-width:860px){
+  .messages{padding-inline:8px!important}
+  .msg.assistant .bubble{font-size:11.5px!important;padding:9px 11px!important}
+  .msg.assistant .bubble :is(p,li,blockquote,td,th){font-size:11.5px!important}
+  .msg.user .bubble{font-size:11.5px!important}
+  .msg-actions{gap:4px!important}
+}
+@media(max-width:480px){
+  .messages{padding-inline:6px!important}
+  .msg.assistant .bubble-col{max-width:calc(100% - 30px)!important}
+  .msg.assistant .bubble{font-size:11px!important;line-height:1.65!important;padding:8px 10px!important}
+  .msg.assistant .bubble :is(p,li,blockquote,td,th){font-size:11px!important;line-height:1.65!important}
+  .msg.user .bubble{font-size:11px!important;padding:8px 10px!important}
+  .msg-actions button.action-icon-btn,
+  .msg-actions button.action-icon-btn:hover,
+  .msg-actions button.action-icon-btn.is-selected,
+  .msg-actions button.action-icon-btn.is-copied{
+    flex-basis:26px!important;width:26px!important;min-width:26px!important;height:26px!important;
+  }
+}
