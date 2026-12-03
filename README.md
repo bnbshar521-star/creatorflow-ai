@@ -48,3 +48,11 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - If the key is missing or the search fails, the app reports the failure instead of pretending that live research succeeded.
 - Local `file://` preview does not provide the Netlify `/api/research` function. Deploy to Netlify to use this feature.
 - The function does not include a durable server-side rate limiter. Configure hosting-level rate limiting and provider usage limits before sharing the site widely. The origin restriction helps with browser cross-origin requests but is not authentication and can be spoofed by non-browser clients.
+
+
+## Image attachments
+- The composer accepts up to 3 PNG, JPG, or WEBP images per message, up to 2 MB each.
+- Images are previewed in the chat and sent as OpenAI-compatible vision message parts.
+- Image understanding requires a vision-capable model/provider. For the private Netlify route, configure `OPENAI_API_KEY`, `OPENAI_BASE_URL` if using a compatible provider, and `OPENAI_CHAT_MODEL` to a vision-capable model, then set the app API endpoint to `/api/chat`.
+- Image bytes are held in memory for the active session and are not written into browser conversation history. The server proxy validates image MIME types and caps the request size.
+- Do not use a public shared deployment with a paid provider key until authentication and reliable server-side rate limiting are configured.
