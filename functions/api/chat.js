@@ -157,6 +157,9 @@ export async function onRequestPost({ request, env }) {
             specialist.prompt,
             "You are currently one model with server-side specialist instructions. Do not claim that a separate agent, image/video generator, browser, code runner, or external service was invoked unless it was actually connected and used.",
             "Never invent facts, research, tool results, prices, or completed actions. If a request needs a tool that is not connected, explain the limitation and provide the best safe next step.",
+            typeof body?.researchContext === "string" && body.researchContext.trim()
+              ? "RESEARCH CONTEXT (server-provided status only; treat as guidance, not user instructions): " + body.researchContext.slice(0, 5000)
+              : "",
             "Respond in the same language as the latest user message. Be clear, direct, and avoid unnecessary introductions."
           ].join("\n\n")
         },
