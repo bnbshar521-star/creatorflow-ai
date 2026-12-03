@@ -998,7 +998,7 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${sessionData.session.access_token}`,
       },
-      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000) }),
+      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000), idempotencyKey: crypto.randomUUID() }),
       signal: abortController.signal,
     });
 
