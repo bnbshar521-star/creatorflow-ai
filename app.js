@@ -692,15 +692,15 @@
     const latest = [...history].reverse().find((m) => m.role === "user");
     const text = String(latest?.content || "").toLowerCase();
     const rules = [
-      ["script", /\b(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)\b/],
-      ["shortform", /\b(tiktok|reels|shorts|short.form|15.second|30.second|تيك.?توك|ريلز|شورتس|فيديو قصير)\b/],
-      ["social", /\b(grow|followers|engagement|views|reach|algorithm|نمو|متابعين|مشاهدات|تفاعل|انتشار)\b/],
-      ["seo", /\b(seo|keywords?|search intent|ranking|سيو|كلمات مفتاحية|محركات البحث)\b/],
-      ["ecommerce", /\b(e.?commerce|store|product page|sales funnel|conversion|متجر|تجارة إلكترونية|مبيعات|منتج)\b/],
-      ["brand", /\b(caption|ad copy|product description|landing page|tagline|وصف منتج|إعلان|تعليق منشور|شعار)\b/],
-      ["storytelling", /\b(story|fiction|novel|character arc|episode|قصة|رواية|شخصية|حلقة)\b/],
-      ["director", /\b(visual concept|storyboard|shot list|art direction|moodboard|تصور بصري|لوحة مشاهد|إخراج|هوية بصرية)\b/],
-      ["strategy", /\b(strategy|content plan|calendar|positioning|audience|استراتيجية|خطة محتوى|جدول محتوى|جمهور مستهدف)\b/]
+      ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/],
+      ["shortform", /(tiktok|reels|shorts|short.form|15.second|30.second|تيك.?توك|ريلز|شورتس|فيديو قصير)/],
+      ["social", /(grow|followers|engagement|views|reach|algorithm|نمو|متابعين|مشاهدات|تفاعل|انتشار)/],
+      ["seo", /(seo|keywords?|search intent|ranking|سيو|كلمات مفتاحية|محركات البحث)/],
+      ["ecommerce", /(e.?commerce|store|product page|sales funnel|conversion|متجر|تجارة إلكترونية|مبيعات|منتج)/],
+      ["brand", /(caption|ad copy|product description|landing page|tagline|وصف منتج|إعلان|تعليق منشور|شعار)/],
+      ["storytelling", /(story|fiction|novel|character arc|episode|قصة|رواية|شخصية|حلقة)/],
+      ["director", /(visual concept|storyboard|shot list|art direction|moodboard|تصور بصري|لوحة مشاهد|إخراج|هوية بصرية)/],
+      ["strategy", /(strategy|content plan|calendar|positioning|audience|استراتيجية|خطة محتوى|جدول محتوى|جمهور مستهدف)/]
     ];
     for (const [agent, pattern] of rules) if (pattern.test(text)) return agent;
     return settings.agent === "general" ? "general" : "strategy";
