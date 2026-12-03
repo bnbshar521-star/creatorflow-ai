@@ -42,9 +42,11 @@
       creatorContextHint: "Describe your audience, niche, tone, offers, goals and rules. Saved only in this browser.",
       exportChat: "Export this chat",
       done: "Done",
-      copy: "Copy",
+      copy: "Copy response",
       copied: "Copied",
       regenerate: "Regenerate",
+      feedbackThanks: "Thank you for your feedback!",
+      feedbackSorry: "Sorry this response missed the mark. We’ll work to improve it.",
       thinking: "Thinking",
       errorPrefix: "Something went wrong: ",
       untitledChat: "New conversation",
@@ -78,9 +80,11 @@
       creatorContextHint: "اكتب جمهورك ومجالك ونبرة المحتوى وعروضك وأهدافك والقواعد المهمة. تُحفظ في هذا المتصفح فقط.",
       exportChat: "تصدير هذه المحادثة",
       done: "تم",
-      copy: "نسخ",
+      copy: "نسخ الرد",
       copied: "تم النسخ",
       regenerate: "إعادة التوليد",
+      feedbackThanks: "شكراً لك على تقييمك!",
+      feedbackSorry: "نعتذر لأن الرد لم يكن بالمستوى المطلوب. سنعمل على تحسينه.",
       thinking: "جارٍ التفكير",
       errorPrefix: "حدث خطأ: ",
       untitledChat: "محادثة جديدة",
@@ -362,14 +366,64 @@
     if (message.role === "assistant" && !message.pending) {
       const actions = document.createElement("div");
       actions.className = "msg-actions";
-      actions.innerHTML = `<button type="button" data-action="copy">${t("copy")}</button><button type="button" data-action="regenerate">${t("regenerate")}</button>`;
+      actions.innerHTML = `
+        <button type="button" class="action-icon-btn copy-action" data-action="copy" aria-label="${t("copy")}" title="${t("copy")}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>
+        </button>
+        <button type="button" class="action-icon-btn" data-action="regenerate" aria-label="${t("regenerate")}" title="${t("regenerate")}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"></path></svg>
+        </button>
+        <span class="action-divider" aria-hidden="true"></span>
+        <button type="button" class="action-icon-btn feedback-btn${message.feedback === "like" ? " is-selected" : ""}" data-action="like" aria-label="Like" title="Like" aria-pressed="${message.feedback === "like"}">👍🏻</button>
+        <button type="button" class="action-icon-btn feedback-btn${message.feedback === "dislike" ? " is-selected" : ""}" data-action="dislike" aria-label="Dislike" title="Dislike" aria-pressed="${message.feedback === "dislike"}">👎🏻</button>`;
       col.appendChild(actions);
-      actions.querySelector('[data-action="copy"]').addEventListener("click", (e) => {
-        navigator.clipboard.writeText(message.content);
-        e.currentTarget.textContent = t("copied");
-        setTimeout(() => { e.currentTarget.textContent = t("copy"); }, 1200);
+
+      const feedbackNote = document.createElement("div");
+      feedbackNote.className = "feedback-note" + (message.feedback ? " is-visible" : "");
+      feedbackNote.setAttribute("role", "status");
+      if (message.feedback) feedbackNote.textContent = message.feedback === "like" ? t("feedbackThanks") : t("feedbackSorry");
+      col.appendChild(feedbackNote);
+
+      actions.querySelector('[data-action="copy"]').addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        try {
+          await navigator.clipboard.writeText(message.content);
+        } catch {
+          const helper = document.createElement("textarea");
+          helper.value = message.content;
+          helper.style.position = "fixed";
+          helper.style.opacity = "0";
+          document.body.appendChild(helper);
+          helper.select();
+          document.execCommand("copy");
+          helper.remove();
+        }
+        button.classList.add("is-copied");
+        button.setAttribute("aria-label", t("copied"));
+        button.title = t("copied");
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>';
+        window.setTimeout(() => {
+          if (!button.isConnected) return;
+          button.classList.remove("is-copied");
+          button.setAttribute("aria-label", t("copy"));
+          button.title = t("copy");
+          button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>';
+        }, 1400);
       });
       actions.querySelector('[data-action="regenerate"]').addEventListener("click", () => regenerateResponse(index));
+      ["like", "dislike"].forEach((choice) => {
+        actions.querySelector('[data-action="' + choice + '"]').addEventListener("click", () => {
+          message.feedback = choice;
+          saveConversations();
+          actions.querySelectorAll('[data-action="like"],[data-action="dislike"]').forEach((button) => {
+            const selected = button.dataset.action === choice;
+            button.classList.toggle("is-selected", selected);
+            button.setAttribute("aria-pressed", String(selected));
+          });
+          feedbackNote.textContent = t(choice === "like" ? "feedbackThanks" : "feedbackSorry");
+          feedbackNote.classList.add("is-visible");
+        });
+      });
     }
 
     wrap.appendChild(avatar);
