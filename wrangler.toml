@@ -4,3 +4,13 @@ pages_build_output_dir = "."
 
 [ai]
 binding = "AI"
+
+[[durable_objects.bindings]]
+name = "MESSAGE_ANALYZER"
+class_name = "MessageAnalysisAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "INTENT_ANALYZER"
+class_name = "IntentUnderstandingAgent"
+script_name = "creatorflow-agent-orchestrator"
