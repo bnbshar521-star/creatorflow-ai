@@ -7,9 +7,21 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "creatorflow.conversations.v1";
-  const SETTINGS_KEY = "creatorflow.settings.v1";
-  const PROJECTS_KEY = "creatorflow.projects.v1";
+  const LEGACY_STORAGE_KEY = "creatorflow.conversations.v1";
+  const LEGACY_SETTINGS_KEY = "creatorflow.settings.v1";
+  const LEGACY_PROJECTS_KEY = "creatorflow.projects.v1";
+  let STORAGE_KEY = LEGACY_STORAGE_KEY;
+  let SETTINGS_KEY = LEGACY_SETTINGS_KEY;
+  let PROJECTS_KEY = LEGACY_PROJECTS_KEY;
+  const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
+  let supabaseClient = null;
+  let authUser = null;
+  let cloudReady = false;
+  let uiInitialized = false;
+  let workspaceUserId = null;
+  let workspaceInitPromise = null;
+  let cloudWriteQueue = Promise.resolve();
   const DEFAULT_ENDPOINT = "https://text.pollinations.ai/openai";
 
   const MODELS = [
@@ -125,14 +137,222 @@
     } catch { /* keep defaults */ }
   }
 
-  function saveProjects() { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); }
+  function saveProjects() {
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
+    queueCloudSync();
+  }
 
   function saveConversations() {
     const safeConversations = conversations.map((conv) => ({
       ...conv,
-      messages: conv.messages.map(({ imageData, ...message }) => message)
+      messages: conv.messages.map(({ imageData, pending, ...message }) => message)
     }));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(safeConversations));
+    queueCloudSync();
+  }
+
+  function setUserStorageScope(userId) {
+    const scoped = {
+      conversations: `creatorflow.${userId}.conversations.v1`,
+      settings: `creatorflow.${userId}.settings.v1`,
+      projects: `creatorflow.${userId}.projects.v1`
+    };
+    // One-time migration of the pre-account local workspace into the first signed-in account.
+    if (!localStorage.getItem(scoped.conversations) && localStorage.getItem(LEGACY_STORAGE_KEY)) {
+      localStorage.setItem(scoped.conversations, localStorage.getItem(LEGACY_STORAGE_KEY));
+    }
+    if (!localStorage.getItem(scoped.settings) && localStorage.getItem(LEGACY_SETTINGS_KEY)) {
+      localStorage.setItem(scoped.settings, localStorage.getItem(LEGACY_SETTINGS_KEY));
+    }
+    if (!localStorage.getItem(scoped.projects) && localStorage.getItem(LEGACY_PROJECTS_KEY)) {
+      localStorage.setItem(scoped.projects, localStorage.getItem(LEGACY_PROJECTS_KEY));
+    }
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_SETTINGS_KEY);
+    localStorage.removeItem(LEGACY_PROJECTS_KEY);
+    STORAGE_KEY = scoped.conversations;
+    SETTINGS_KEY = scoped.settings;
+    PROJECTS_KEY = scoped.projects;
+  }
+
+  function cleanMessagesForCloud(messages) {
+    return (Array.isArray(messages) ? messages : []).filter((message) => !message.pending)
+      .map(({ imageData, pending, ...message }) => message);
+  }
+
+  function queueCloudSync() {
+    if (!supabaseClient || !authUser || !cloudReady) return;
+    cloudWriteQueue = cloudWriteQueue.then(async () => {
+      if (!authUser || !cloudReady) return;
+      const ownerId = authUser.id;
+      if (projects.length) {
+        const rows = projects.map((project) => ({
+          id: project.id,
+          user_id: ownerId,
+          name: project.name,
+          brief: project.brief || "",
+          created_at: new Date(project.createdAt || Date.now()).toISOString()
+        }));
+        const { error } = await supabaseClient.from("projects").upsert(rows, { onConflict: "id" });
+        if (error) throw error;
+      }
+      if (conversations.length) {
+        const rows = conversations.map((conv) => ({
+          id: conv.id,
+          user_id: ownerId,
+          project_id: conv.projectId || null,
+          title: String(conv.title || "New conversation").slice(0, 200),
+          messages: cleanMessagesForCloud(conv.messages),
+          created_at: new Date(conv.createdAt || Date.now()).toISOString()
+        }));
+        const { error } = await supabaseClient.from("conversations").upsert(rows, { onConflict: "id" });
+        if (error) throw error;
+      }
+    }).catch((error) => {
+      console.error("CreatorFlow cloud sync failed:", error);
+      showCloudStatus(settings.lang === "ar" ? "تعذرت مزامنة بعض التغييرات. سنحاول مجدداً عند التعديل التالي." : "Some changes could not sync. They remain on this device; try again after reconnecting.");
+    });
+  }
+
+  function showCloudStatus(message) {
+    const status = el("cloudStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.remove("hidden");
+  }
+
+  async function hydrateCloudWorkspace() {
+    const ownerId = authUser.id;
+    // Upload this account's device-local work first, then load the merged cloud state.
+    if (projects.length) {
+      const rows = projects.map((project) => ({
+        id: project.id, user_id: ownerId, name: project.name, brief: project.brief || "",
+        created_at: new Date(project.createdAt || Date.now()).toISOString()
+      }));
+      const { error } = await supabaseClient.from("projects").upsert(rows, { onConflict: "id" });
+      if (error) throw error;
+    }
+    if (conversations.length) {
+      const rows = conversations.map((conv) => ({
+        id: conv.id, user_id: ownerId, project_id: conv.projectId || null,
+        title: String(conv.title || "New conversation").slice(0, 200),
+        messages: cleanMessagesForCloud(conv.messages),
+        created_at: new Date(conv.createdAt || Date.now()).toISOString()
+      }));
+      const { error } = await supabaseClient.from("conversations").upsert(rows, { onConflict: "id" });
+      if (error) throw error;
+    }
+    const [projectResult, conversationResult] = await Promise.all([
+      supabaseClient.from("projects").select("id,name,brief,created_at,updated_at").order("updated_at", { ascending: false }),
+      supabaseClient.from("conversations").select("id,project_id,title,messages,created_at,updated_at").order("updated_at", { ascending: false })
+    ]);
+    if (projectResult.error) throw projectResult.error;
+    if (conversationResult.error) throw conversationResult.error;
+    projects = (projectResult.data || []).map((row) => ({
+      id: row.id, name: row.name, brief: row.brief || "", createdAt: new Date(row.created_at).getTime()
+    }));
+    conversations = (conversationResult.data || []).map((row) => ({
+      id: row.id, projectId: row.project_id, title: row.title,
+      messages: cleanMessagesForCloud(row.messages), createdAt: new Date(row.created_at).getTime()
+    }));
+    saveProjectsLocalOnly();
+    saveConversationsLocalOnly();
+  }
+
+  function saveProjectsLocalOnly() { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); }
+  function saveConversationsLocalOnly() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations.map((conv) => ({
+      ...conv, messages: cleanMessagesForCloud(conv.messages)
+    }))));
+  }
+
+  async function startGoogleSignIn() {
+    const message = el("authMessage");
+    const button = el("googleSignInBtn");
+    message.textContent = "";
+    button.disabled = true;
+    button.classList.add("is-loading");
+    const { error } = await supabaseClient.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+        queryParams: { prompt: "select_account" }
+      }
+    });
+    if (error) {
+      message.textContent = error.message;
+      button.disabled = false;
+      button.classList.remove("is-loading");
+    }
+  }
+
+  async function handleAuthSession(session) {
+    const user = session?.user || null;
+    const authScreen = el("authScreen");
+    if (!user) {
+      authUser = null;
+      cloudReady = false;
+      workspaceUserId = null;
+      workspaceInitPromise = null;
+      if (appEl) appEl.classList.add("hidden");
+      authScreen?.classList.remove("hidden");
+      return;
+    }
+    if (workspaceUserId === user.id && cloudReady) return;
+    if (workspaceInitPromise && workspaceUserId === user.id) return workspaceInitPromise;
+    workspaceUserId = user.id;
+    authUser = user;
+    workspaceInitPromise = (async () => {
+      setUserStorageScope(user.id);
+      loadState();
+      try {
+        await hydrateCloudWorkspace();
+      } catch (error) {
+        console.error("CreatorFlow could not load cloud workspace:", error);
+        showCloudStatus(settings.lang === "ar" ? "تعذر الاتصال بالسحابة. بياناتك المحلية باقية، تحقق من الاتصال." : "Cloud connection failed. Your local data is still here; check your connection.");
+      }
+      cloudReady = true;
+      updateAccountMenu(user);
+      authScreen?.classList.add("hidden");
+      appEl?.classList.remove("hidden");
+      applyI18n();
+      applyTheme();
+      populateModels();
+      populateAgents();
+      populateProjects();
+      if (conversations.length) activeId = (conversations.find((c) => selectedProjectId === "all" || c.projectId === selectedProjectId) || {}).id || null;
+      renderChatList();
+      renderMessages();
+      if (!uiInitialized) {
+        wireEvents();
+        uiInitialized = true;
+      }
+    })();
+    try { await workspaceInitPromise; } finally { workspaceInitPromise = null; }
+  }
+
+  function updateAccountMenu(user) {
+    const email = user?.email || "Google account";
+    const head = document.querySelector(".account-menu-head");
+    if (head) {
+      head.querySelector("strong").textContent = email;
+      head.querySelector("small").textContent = "Google account";
+      head.querySelector(".account-avatar").textContent = (email[0] || "G").toUpperCase();
+    }
+    const profileButton = el("profileMenuBtn");
+    if (profileButton) profileButton.textContent = settings.lang === "ar" ? "حسابي" : "My account";
+  }
+
+  function wireAuthEvents() {
+    el("googleSignInBtn")?.addEventListener("click", startGoogleSignIn);
+    el("signOutBtn")?.addEventListener("click", async () => {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) alert(error.message);
+      el("accountMenu")?.classList.add("hidden");
+    });
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      Promise.resolve().then(() => handleAuthSession(session));
+    });
   }
 
   function saveSettings() {
@@ -268,6 +488,11 @@
 
   function deleteConversation(id) {
     conversations = conversations.filter((c) => c.id !== id);
+    if (supabaseClient && authUser && cloudReady) {
+      supabaseClient.from("conversations").delete().eq("id", id).then(({ error }) => {
+        if (error) console.error("Cloud conversation delete failed:", error);
+      });
+    }
     saveConversations();
     if (activeId === id) {
       activeId = conversations[0] ? conversations[0].id : null;
@@ -859,7 +1084,7 @@
       if (!event.target.closest(".attach-menu-wrap,.account-menu-wrap")) closeMenus();
     });
     el("accountSettingsBtn")?.addEventListener("click", () => { closeMenus(); openSettings(); });
-    el("profileMenuBtn")?.addEventListener("click", () => { closeMenus(); alert(settings.lang === "ar" ? "إدارة الملف الشخصي ستتوفر بعد ربط نظام الحسابات." : "Profile management will be available after account services are connected."); });
+    el("profileMenuBtn")?.addEventListener("click", () => { closeMenus(); alert(authUser?.email || "Google account"); });
     el("billingMenuBtn")?.addEventListener("click", () => { closeMenus(); alert(settings.lang === "ar" ? "الاشتراكات والرصيد ستتوفر بعد بناء نظام الفوترة." : "Plans and credits will be available after billing is implemented."); });
     fileInput.addEventListener("change", () => addSelectedFiles(fileInput.files));
     promptInput.addEventListener("input", autoResize);
@@ -884,6 +1109,11 @@
       if (confirm(t("confirmClearAll"))) {
         conversations = [];
         activeId = null;
+        if (supabaseClient && authUser && cloudReady) {
+          supabaseClient.from("conversations").delete().eq("user_id", authUser.id).then(({ error }) => {
+            if (error) console.error("Cloud conversation clear failed:", error);
+          });
+        }
         saveConversations();
         renderChatList();
         renderMessages();
@@ -911,17 +1141,22 @@
 
   // ---------- Init ----------
 
-  function init() {
-    loadState();
-    applyI18n();
-    applyTheme();
-    populateModels();
-    populateAgents();
-    populateProjects();
-    if (conversations.length) activeId = (conversations.find((c) => selectedProjectId === "all" || c.projectId === selectedProjectId) || {}).id || null;
-    renderChatList();
-    renderMessages();
-    wireEvents();
+  async function init() {
+    if (!window.supabase?.createClient) {
+      showCloudStatus("Supabase client could not load. Refresh the page.");
+      el("authMessage").textContent = "Authentication service failed to load. Please refresh.";
+      return;
+    }
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+    });
+    wireAuthEvents();
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) {
+      el("authMessage").textContent = error.message;
+      return;
+    }
+    await handleAuthSession(data.session);
   }
 
   document.addEventListener("DOMContentLoaded", init);
