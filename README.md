@@ -56,3 +56,23 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Image understanding requires a vision-capable model/provider. For the private Netlify route, configure `OPENAI_API_KEY`, `OPENAI_BASE_URL` if using a compatible provider, and `OPENAI_CHAT_MODEL` to a vision-capable model, then set the app API endpoint to `/api/chat`.
 - Image bytes are held in memory for the active session and are not written into browser conversation history. The server proxy validates image MIME types and caps the request size.
 - Do not use a public shared deployment with a paid provider key until authentication and reliable server-side rate limiting are configured.
+
+
+## Phase 1 — Accounts and cloud persistence (Supabase)
+
+The database schema is in `supabase/schema.sql`. It creates:
+- User profiles linked to Supabase Auth.
+- User-owned projects.
+- User-owned conversations with JSON message history.
+- Row Level Security (RLS) policies so an authenticated user can only access their own rows.
+- Indexes and updated-at triggers.
+
+### Activate the database
+1. Create a Supabase project at https://supabase.com/dashboard.
+2. Open **SQL Editor** in that project.
+3. Open `supabase/schema.sql` from this repository, copy its full contents, paste into SQL Editor, and run it.
+4. In **Project Settings → API**, copy the Project URL and the **anon / publishable** key.
+5. Keep the **service_role / secret** key private. Never paste it into the browser, GitHub, or chat.
+6. Configure Auth → URL Configuration with the deployed CreatorFlow site URL as the Site URL and add the exact deployed URL to Redirect URLs.
+
+**Important:** The schema is committed, but cloud sync and sign-in are not active yet. They will only be enabled after the Supabase project URL and public anon/publishable key are configured and the client integration is completed. Until then, the app continues using browser-local storage. Do not assume data is backed up to the cloud.
