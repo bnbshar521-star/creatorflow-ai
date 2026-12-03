@@ -761,6 +761,7 @@
   }
 
   function applySettingsFromDialog() {
+    const previousLang = settings.lang;
     settings.lang = el("languageSelect").value;
     settings.theme = el("themeSelect").value;
     settings.endpoint = el("apiEndpointInput").value.trim();
@@ -770,7 +771,8 @@
     applyI18n();
     applyTheme();
     renderChatList(searchInput.value);
-    renderMessages();
+    // Theme changes are CSS-only: preserve the current conversation and scroll position.
+    if (previousLang !== settings.lang) renderMessages();
   }
 
   function exportActiveChat() {
@@ -866,12 +868,6 @@
       applyI18n();
       renderChatList(searchInput.value);
       renderMessages();
-    });
-
-    el("themeToggleBtn").addEventListener("click", () => {
-      settings.theme = settings.theme === "dark" ? "light" : "dark";
-      saveSettings();
-      applyTheme();
     });
 
     el("agentSelect").addEventListener("change", () => { settings.agent = el("agentSelect").value; saveSettings(); });
