@@ -1485,7 +1485,7 @@ html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
 .google-signin-btn{
   width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:12px;
   border:1px solid #D5DCE5;border-radius:11px;background:#FFF;color:#202832;
-  font:600 14px inherit;cursor:pointer;transition:transform .15s ease,background .15s ease;
+  font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:transform .15s ease,background .15s ease;
 }
 .google-signin-btn:hover{background:#F1F5F9;transform:translateY(-1px)}
 .google-signin-btn:disabled{opacity:.65;cursor:wait;transform:none}
