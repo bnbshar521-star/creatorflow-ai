@@ -971,7 +971,7 @@
           (() => { const p = projects.find((item) => item.id === getActive()?.projectId); return p ? "USER-PROVIDED PROJECT CONTEXT:\n" + p.name + (p.brief ? "\nPROJECT BRIEF:\n" + p.brief.slice(0, 4000) : "") : ""; })()
         ].filter(Boolean).join("\n\n") },
         ...(researchContext ? [{ role: "system", content: researchContext }] : []),
-        ...history.map((m) => ({ role: m.role, content: Array.isArray(m.imageData) && m.imageData.length ? [{ type: "text", text: m.content }, ...m.imageData.map((image) => ({ type: "image_url", image_url: { url: image.dataUrl } }))] : m.content }))
+        ...history.slice(-30).map((m) => ({ role: m.role, content: Array.isArray(m.imageData) && m.imageData.length ? [{ type: "text", text: m.content }, ...m.imageData.map((image) => ({ type: "image_url", image_url: { url: image.dataUrl } }))] : m.content }))
       ],
       stream: false,
       temperature: 0.25,
