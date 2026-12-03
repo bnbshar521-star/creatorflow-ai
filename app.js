@@ -827,8 +827,12 @@
     try {
       let researchContext = "";
       if (webSearchToggle?.checked) {
-        researchContext = await searchWeb(promptText);
-        userMessage.researchContext = researchContext;
+        try {
+          researchContext = await searchWeb(promptText);
+        } catch (searchError) {
+          researchContext = "LIVE WEB SEARCH STATUS: unavailable for this request. Do not claim to have browsed or cite sources. Answer using available knowledge, clearly flag any current facts that cannot be verified, and continue helping the user.";
+          userMessage.researchContext = researchContext;
+        }
       }
       const reply = await callModel(conv.messages.slice(0, -1), researchContext);
       pendingMsg.content = reply;
@@ -994,7 +998,7 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${sessionData.session.access_token}`,
       },
-      body: JSON.stringify({ messages, agent: settings.agent || "auto" }),
+      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000) }),
       signal: abortController.signal,
     });
 
