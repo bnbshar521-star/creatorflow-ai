@@ -35,6 +35,15 @@
       <input type="text" id="searchInput" data-i18n-placeholder="searchChats" placeholder="Search chats" />
     </div>
 
+    <nav class="sidebar-sections" aria-label="Main sections">
+      <div class="sidebar-section-label">WORKSPACE</div>
+      <button type="button" class="sidebar-row section-link" id="historyNavBtn"><span class="nav-glyph">◷</span><span>Chat history</span></button>
+      <button type="button" class="sidebar-row section-link" id="projectsNavBtn"><span class="nav-glyph">▦</span><span>My projects</span></button>
+      <button type="button" class="sidebar-row section-link" id="libraryNavBtn"><span class="nav-glyph">▤</span><span>My library</span></button>
+      <div class="sidebar-section-label">DISCOVER</div>
+      <button type="button" class="sidebar-row section-link" id="toolsNavBtn"><span class="nav-glyph">✧</span><span>Explore tools</span></button>
+      <button type="button" class="sidebar-row section-link" id="pricingNavBtn"><span class="nav-glyph">◇</span><span>Plans &amp; pricing</span></button>
+    </nav>
     <div class="projects-head"><span data-i18n="workspace">Projects</span><button type="button" id="newProjectBtn" class="project-add">+</button></div><select id="projectSelect" class="project-select"><option value="all">All chats</option></select><nav class="chat-list" id="chatList" aria-label="Conversations"></nav>
 
     <div class="sidebar-bottom">
