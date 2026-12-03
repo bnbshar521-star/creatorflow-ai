@@ -817,3 +817,33 @@ html[dir="rtl"] .sidebar{transform:translateX(110%)}
 .message-image-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .message-image-gallery img{width:min(180px,42vw);max-height:190px;object-fit:cover;border-radius:12px;border:1px solid #27415F;background:#0A111D}
 #addImagesBtn:not(:disabled){cursor:pointer}
+
+
+/* ---------- Refined iPhone-inspired typography and response controls ---------- */
+:root{
+  --font-latin: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  --font-arabic: "SF Arabic", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
+}
+body{font-family:var(--font-latin);letter-spacing:-.012em;text-rendering:optimizeLegibility}
+html[lang="ar"] body{font-family:var(--font-arabic);letter-spacing:0;line-height:1.75}
+button,input,textarea,select{font-family:inherit}
+.bubble{font-size:15.5px;line-height:1.78;letter-spacing:0;text-wrap:pretty}
+html[lang="ar"] .bubble{font-size:16px;line-height:1.95;word-spacing:.015em}
+.empty-state h1,.topbar-text strong,.sidebar-row,.suggestion-card{letter-spacing:-.018em}
+.msg-actions{align-items:center;gap:6px;min-height:34px;opacity:1;flex-wrap:wrap}
+.msg-actions button.action-icon-btn{
+  width:34px;height:32px;padding:0;display:grid;place-items:center;
+  border:1px solid transparent;border-radius:10px;background:transparent;
+  color:#91A5C2;font-size:17px;line-height:1;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease;
+}
+.msg-actions button.action-icon-btn:hover{color:#EAF3FF;background:#14243A;border-color:#263F60;transform:translateY(-1px)}
+.msg-actions .action-icon-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.msg-actions .action-icon-btn.is-copied,.msg-actions .action-icon-btn.is-selected{color:#8DBBFF;background:rgba(36,102,181,.17);border-color:rgba(77,143,234,.35)}
+.action-divider{height:18px;width:1px;background:#26364D;margin:0 2px}
+.feedback-note{min-height:0;max-height:0;overflow:hidden;opacity:0;color:#8FAED4;font-size:12px;line-height:1.5;padding-inline:3px;transition:opacity .2s ease,max-height .25s ease,margin .25s ease}
+.feedback-note.is-visible{max-height:44px;opacity:1;margin-top:2px}
+.msg.assistant .bubble{box-shadow:0 8px 28px rgba(0,0,0,.12);transition:border-color .2s ease,box-shadow .2s ease}
+.msg.assistant:hover .bubble{border-color:#203B5D;box-shadow:0 10px 32px rgba(0,0,0,.2)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media (hover:none),(pointer:coarse){.msg-actions{opacity:1}.msg-actions button.action-icon-btn{width:36px;height:36px}}
