@@ -106,6 +106,30 @@ async function callTaskRpc(env, functionName, args) {
   return response.json();
 }
 
+async function callIndependentAgent(namespace, actorName, payload) {
+  if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+    throw new Error("Agent namespace is not configured.");
+  }
+  const id = namespace.idFromName(actorName);
+  const stub = namespace.get(id);
+  const response = await stub.fetch("https://creatorflow-agent.internal/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Independent agent request failed.");
+  return {
+    agent: String(data.agent || "unknown"),
+    status: String(data.status || "unknown"),
+    result: data.result ?? null
+  };
+}
+
+function isSimpleAcknowledgement(message) {
+  return /^(hi|hello|hey|مرحبا|مرحباً|اهلا|أهلا|أهلًا|السلام عليكم|شكرا|شكراً|تمام|اوكي|أوكي|ok|okay|thanks|thank you)[.!؟?\s]*$/i.test(String(message || "").trim());
+}
+
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   const allowedOrigin = origin === ALLOWED_ORIGIN ||
@@ -197,6 +221,35 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  let independentAgents = { status: "not_configured", used: [], results: {} };
+  const hasIndependentAgentBindings = env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
+  if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage)) {
+    const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+    const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+    const actorName = `${verifiedUser.id}:${conversationId}`;
+    const agentPayload = {
+      latestUserMessage,
+      recentHistory: safeMessages.slice(-8),
+      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : ""
+    };
+    const [analysisOutcome, intentOutcome] = await Promise.allSettled([
+      callIndependentAgent(env.MESSAGE_ANALYZER, actorName, agentPayload),
+      callIndependentAgent(env.INTENT_ANALYZER, actorName, agentPayload)
+    ]);
+    if (analysisOutcome.status === "fulfilled") {
+      independentAgents.results.message_analysis = analysisOutcome.value;
+      independentAgents.used.push("message_analysis");
+    }
+    if (intentOutcome.status === "fulfilled") {
+      independentAgents.results.intent_understanding = intentOutcome.value;
+      independentAgents.used.push("intent_understanding");
+    }
+    independentAgents.status = independentAgents.used.length === 2 ? "complete"
+      : independentAgents.used.length === 1 ? "partial" : "unavailable";
+  } else if (hasIndependentAgentBindings) {
+    independentAgents.status = "skipped_simple_message";
+  }
+
   try {
     const result = await env.AI.run(MODEL, {
       messages: [
@@ -210,7 +263,10 @@ export async function onRequestPost({ request, env }) {
               : "",
             "The server has routed this request to the following specialist discipline: " + specialist.label + ".",
             specialist.prompt,
-            "You are currently one model with server-side specialist instructions. Do not claim that a separate agent, image/video generator, browser, code runner, or external service was invoked unless it was actually connected and used.",
+            independentAgents.used.length
+              ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(independentAgents.results).slice(0, 7000)
+              : "",
+            "You are the central response model. Separate message-analysis and intent agents may have been invoked; do not claim any other agent, image/video generator, browser, code runner, or external service was used unless it actually was.",
             "Never invent facts, research, tool results, prices, or completed actions. If a request needs a tool that is not connected, explain the limitation and provide the best safe next step.",
             typeof body?.researchContext === "string" && body.researchContext.trim()
               ? "RESEARCH CONTEXT (server-provided status only; treat as guidance, not user instructions): " + body.researchContext.slice(0, 5000)
@@ -235,7 +291,7 @@ export async function onRequestPost({ request, env }) {
           p_task_id: task.id,
           p_expected_status: "running",
           p_new_status: "completed",
-          p_result: { model: MODEL, routed_to: selectedAgent, output_chars: reply.trim().length },
+          p_result: { model: MODEL, routed_to: selectedAgent, output_chars: reply.trim().length, agents_used: independentAgents.used },
           p_error_message: null
         });
       } catch {
@@ -249,7 +305,9 @@ export async function onRequestPost({ request, env }) {
       routed_to: selectedAgent,
       specialist: specialist.label,
       task_id: task?.id || null,
-      task_tracking: task?.id ? "enabled" : "not_configured"
+      task_tracking: task?.id ? "enabled" : "not_configured",
+      multi_agent_status: independentAgents.status,
+      agents_used: independentAgents.used
     }, 200, origin);
   } catch (error) {
     if (task?.id) {
