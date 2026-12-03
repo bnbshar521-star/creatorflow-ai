@@ -1,8 +1,10 @@
--- CreatorFlow AI: Supabase foundation
--- Run this once in Supabase Dashboard -> SQL Editor.
--- All user-owned rows are protected by Row Level Security (RLS).
+-- CreatorFlow AI: deployed Supabase database foundation
+-- Applied to project rkapweycieakywvnhwsw on 2026-12-03.
+-- User-owned records are protected by Row Level Security (RLS).
 
 create extension if not exists pgcrypto;
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -32,16 +34,12 @@ create table if not exists public.conversations (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists projects_user_updated_idx
-  on public.projects (user_id, updated_at desc);
-create index if not exists conversations_user_updated_idx
-  on public.conversations (user_id, updated_at desc);
-create index if not exists conversations_project_idx
-  on public.conversations (project_id);
+create index if not exists projects_user_updated_idx on public.projects (user_id, updated_at desc);
+create index if not exists conversations_user_updated_idx on public.conversations (user_id, updated_at desc);
+create index if not exists conversations_project_idx on public.conversations (project_id);
 
 create or replace function public.set_updated_at()
-returns trigger
-language plpgsql
+returns trigger language plpgsql set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -61,12 +59,9 @@ drop trigger if exists conversations_set_updated_at on public.conversations;
 create trigger conversations_set_updated_at before update on public.conversations
 for each row execute function public.set_updated_at();
 
--- Create a profile automatically when a new Auth user registers.
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
+-- Keep the privileged auth trigger function outside the exposed public schema.
+create or replace function private.handle_new_user()
+returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
   insert into public.profiles (id, display_name)
@@ -75,11 +70,11 @@ begin
   return new;
 end;
 $$;
+revoke all on function private.handle_new_user() from public, anon, authenticated;
 
 drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-after insert on auth.users
-for each row execute procedure public.handle_new_user();
+create trigger on_auth_user_created after insert on auth.users
+for each row execute procedure private.handle_new_user();
 
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
@@ -87,61 +82,63 @@ alter table public.conversations enable row level security;
 
 drop policy if exists "Users can read own profile" on public.profiles;
 create policy "Users can read own profile" on public.profiles
-for select to authenticated using (auth.uid() = id);
+for select to authenticated using ((select auth.uid()) = id);
 
 drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile" on public.profiles
-for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+for update to authenticated using ((select auth.uid()) = id)
+with check ((select auth.uid()) = id);
 
 drop policy if exists "Users can read own projects" on public.projects;
 create policy "Users can read own projects" on public.projects
-for select to authenticated using (auth.uid() = user_id);
+for select to authenticated using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can create own projects" on public.projects;
 create policy "Users can create own projects" on public.projects
-for insert to authenticated with check (auth.uid() = user_id);
+for insert to authenticated with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update own projects" on public.projects;
 create policy "Users can update own projects" on public.projects
-for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+for update to authenticated using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete own projects" on public.projects;
 create policy "Users can delete own projects" on public.projects
-for delete to authenticated using (auth.uid() = user_id);
+for delete to authenticated using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can read own conversations" on public.conversations;
 create policy "Users can read own conversations" on public.conversations
-for select to authenticated using (auth.uid() = user_id);
+for select to authenticated using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can create own conversations" on public.conversations;
 create policy "Users can create own conversations" on public.conversations
 for insert to authenticated with check (
-  auth.uid() = user_id and (
+  (select auth.uid()) = user_id and (
     project_id is null or exists (
       select 1 from public.projects p
-      where p.id = project_id and p.user_id = auth.uid()
+      where p.id = project_id and p.user_id = (select auth.uid())
     )
   )
 );
 
 drop policy if exists "Users can update own conversations" on public.conversations;
 create policy "Users can update own conversations" on public.conversations
-for update to authenticated using (auth.uid() = user_id) with check (
-  auth.uid() = user_id and (
+for update to authenticated using ((select auth.uid()) = user_id) with check (
+  (select auth.uid()) = user_id and (
     project_id is null or exists (
       select 1 from public.projects p
-      where p.id = project_id and p.user_id = auth.uid()
+      where p.id = project_id and p.user_id = (select auth.uid())
     )
   )
 );
 
 drop policy if exists "Users can delete own conversations" on public.conversations;
 create policy "Users can delete own conversations" on public.conversations
-for delete to authenticated using (auth.uid() = user_id);
+for delete to authenticated using ((select auth.uid()) = user_id);
 
 grant usage on schema public to authenticated;
 grant select, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.projects to authenticated;
 grant select, insert, update, delete on public.conversations to authenticated;
 
--- IMPORTANT: Do not create permissive anon policies and never expose a service_role key.
+-- No anonymous data access is granted. Never expose a service_role/secret key.
