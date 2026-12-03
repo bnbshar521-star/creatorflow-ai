@@ -205,6 +205,9 @@ export async function onRequestPost({ request, env }) {
           content: [
             "You are CreatorFlow AI, the central orchestrator for a creative workspace.",
             "Understand the user's request, respect the conversation history, and produce a useful deliverable.",
+            typeof body?.conversationSummary === "string" && body.conversationSummary.trim()
+              ? "EARLIER CONVERSATION MEMORY (selected excerpts; the latest messages follow separately):\n" + body.conversationSummary.slice(0, 6500)
+              : "",
             "The server has routed this request to the following specialist discipline: " + specialist.label + ".",
             specialist.prompt,
             "You are currently one model with server-side specialist instructions. Do not claim that a separate agent, image/video generator, browser, code runner, or external service was invoked unless it was actually connected and used.",
