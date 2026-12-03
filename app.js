@@ -103,6 +103,9 @@
   let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general", creatorContext: "" };
   let abortController = null;
   let pendingFiles = [];
+  let pendingImages = [];
+  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+  const MAX_IMAGES = 3;
 
   // ---------- Persistence ----------
 
@@ -120,7 +123,11 @@
   function saveProjects() { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); }
 
   function saveConversations() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+    const safeConversations = conversations.map((conv) => ({
+      ...conv,
+      messages: conv.messages.map(({ imageData, ...message }) => message)
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(safeConversations));
   }
 
   function saveSettings() {
@@ -338,6 +345,17 @@
     bubble.innerHTML = formatContent(message.content);
 
     col.appendChild(bubble);
+    if (message.role === "user" && Array.isArray(message.imageData) && message.imageData.length) {
+      const gallery = document.createElement("div");
+      gallery.className = "message-image-gallery";
+      message.imageData.forEach((image) => {
+        const img = document.createElement("img");
+        img.src = image.dataUrl;
+        img.alt = image.name || "Attached image";
+        gallery.appendChild(img);
+      });
+      col.appendChild(gallery);
+    }
 
     if (message.role === "assistant" && !message.pending) {
       const actions = document.createElement("div");
@@ -385,21 +403,34 @@
   function renderAttachments() {
     if (!attachmentList) return;
     attachmentList.innerHTML = "";
-    attachmentList.classList.toggle("hidden", pendingFiles.length === 0);
+    attachmentList.classList.toggle("hidden", pendingFiles.length + pendingImages.length === 0);
     pendingFiles.forEach((file, index) => {
       const chip = document.createElement("div");
       chip.className = "attachment-chip";
       const name = document.createElement("span");
-      name.textContent = file.name;
+      name.textContent = "▤ " + file.name;
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "×";
       remove.setAttribute("aria-label", t("removeFile") + " " + file.name);
-      remove.addEventListener("click", () => {
-        pendingFiles.splice(index, 1);
-        renderAttachments();
-      });
+      remove.addEventListener("click", () => { pendingFiles.splice(index, 1); renderAttachments(); });
       chip.append(name, remove);
+      attachmentList.appendChild(chip);
+    });
+    pendingImages.forEach((image, index) => {
+      const chip = document.createElement("div");
+      chip.className = "attachment-chip image-attachment-chip";
+      const preview = document.createElement("img");
+      preview.src = image.dataUrl;
+      preview.alt = image.name;
+      const name = document.createElement("span");
+      name.textContent = image.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", t("removeFile") + " " + image.name);
+      remove.addEventListener("click", () => { pendingImages.splice(index, 1); renderAttachments(); });
+      chip.append(preview, name, remove);
       attachmentList.appendChild(chip);
     });
   }
@@ -431,12 +462,43 @@
     fileInput.value = "";
   }
 
+  async function addSelectedImages(fileList) {
+    const files = Array.from(fileList || []);
+    for (const file of files) {
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+        alert(settings.lang === "ar" ? "الصور المدعومة: PNG وJPG وWEBP." : "Supported images: PNG, JPG and WEBP.");
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        alert(settings.lang === "ar" ? "يجب ألا يتجاوز حجم الصورة 2 ميغابايت." : "Each image must be 2 MB or smaller.");
+        continue;
+      }
+      if (pendingImages.length >= MAX_IMAGES) {
+        alert(settings.lang === "ar" ? "يمكن إرفاق 3 صور كحد أقصى في الرسالة." : "You can attach up to 3 images per message.");
+        break;
+      }
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        pendingImages.push({ name: file.name, dataUrl });
+      } catch {
+        alert(settings.lang === "ar" ? "تعذرت قراءة الصورة." : "Could not read this image.");
+      }
+    }
+    renderAttachments();
+    el("imageInput").value = "";
+  }
+
   // ---------- Sending messages ----------
 
   async function handleSend(e) {
     e.preventDefault();
     const promptText = promptInput.value.trim();
-    if ((!promptText && !pendingFiles.length) || sendBtn.disabled) return;
+    if ((!promptText && !pendingFiles.length && !pendingImages.length) || sendBtn.disabled) return;
     if (webSearchToggle?.checked && !promptText) {
       alert(settings.lang === "ar" ? "اكتب عبارة البحث أولاً؛ لن نرسل محتوى الملفات المرفقة إلى محرك البحث." : "Enter a search query first. Attached file contents will not be sent to the search provider.");
       return;
@@ -444,7 +506,8 @@
     const fileContext = pendingFiles.map((file) =>
       `\n\n--- ${t("fileContextLabel")}: ${file.name} ---\n${file.content}\n--- End of ${file.name} ---`
     ).join("");
-    const text = [promptText, fileContext, pendingFiles.length ? t("fileUntrusted") : ""].filter(Boolean).join("\n\n");
+    const imageNote = pendingImages.length ? (settings.lang === "ar" ? "صور مرفقة: " : "Attached images: ") + pendingImages.map((image) => image.name).join(", ") : "";
+    const text = [promptText, fileContext, imageNote, pendingFiles.length ? t("fileUntrusted") : ""].filter(Boolean).join("\n\n");
 
     let conv = getActive();
     if (!conv) {
@@ -457,10 +520,11 @@
       conv.title = text.slice(0, 48);
     }
 
-    const userMessage = { role: "user", content: text };
+    const userMessage = { role: "user", content: text, imageData: pendingImages.map((image) => ({ name: image.name, dataUrl: image.dataUrl })), imageNames: pendingImages.map((image) => image.name) };
     conv.messages.push(userMessage);
     promptInput.value = "";
     pendingFiles = [];
+    pendingImages = [];
     renderAttachments();
     fileInput.value = "";
     autoResize();
@@ -581,7 +645,7 @@
           (() => { const p = projects.find((item) => item.id === getActive()?.projectId); return p ? "USER-PROVIDED PROJECT CONTEXT:\n" + p.name + (p.brief ? "\nPROJECT BRIEF:\n" + p.brief.slice(0, 4000) : "") : ""; })()
         ].filter(Boolean).join("\n\n") },
         ...(researchContext ? [{ role: "system", content: researchContext }] : []),
-        ...history.map((m) => ({ role: m.role, content: m.content }))
+        ...history.map((m) => ({ role: m.role, content: Array.isArray(m.imageData) && m.imageData.length ? [{ type: "text", text: m.content }, ...m.imageData.map((image) => ({ type: "image_url", image_url: { url: image.dataUrl } }))] : m.content }))
       ],
       stream: false,
       temperature: 0.25,
@@ -688,10 +752,7 @@
     });
     el("addFilesBtn")?.addEventListener("click", () => { closeMenus(); fileInput.click(); });
     el("addImagesBtn")?.addEventListener("click", () => { closeMenus(); el("imageInput").click(); });
-    el("imageInput")?.addEventListener("change", () => {
-      if (el("imageInput").files.length) alert(settings.lang === "ar" ? "رفع الصور وتحليلها قيد الربط حالياً، ولم يتم إرسال الصور إلى الذكاء الاصطناعي بعد." : "Image upload and analysis are being connected; images are not sent to the AI yet.");
-      el("imageInput").value = "";
-    });
+    el("imageInput")?.addEventListener("change", () => addSelectedImages(el("imageInput").files));
     accountMenuBtn?.addEventListener("click", (event) => {
       event.stopPropagation();
       const opening = accountMenu.classList.contains("hidden");
