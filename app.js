@@ -104,7 +104,7 @@
   let abortController = null;
   let pendingFiles = [];
   let pendingImages = [];
-  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+  const MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   const MAX_IMAGES = 3;
 
   // ---------- Persistence ----------
@@ -472,7 +472,7 @@
         continue;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        alert(settings.lang === "ar" ? "يجب ألا يتجاوز حجم الصورة 2 ميغابايت." : "Each image must be 2 MB or smaller.");
+        alert(settings.lang === "ar" ? "يجب ألا يتجاوز حجم الصورة 1 ميغابايت." : "Each image must be 1 MB or smaller.");
         continue;
       }
       if (pendingImages.length >= MAX_IMAGES) {
