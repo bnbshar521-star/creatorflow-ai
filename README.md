@@ -51,7 +51,7 @@ The function keeps the provider key on the server. The browser endpoint is publi
 
 
 ## Image attachments
-- The composer accepts up to 3 PNG, JPG, or WEBP images per message, up to 2 MB each.
+- The composer accepts up to 3 PNG, JPG, or WEBP images per message, up to 1 MB each.
 - Images are previewed in the chat and sent as OpenAI-compatible vision message parts.
 - Image understanding requires a vision-capable model/provider. For the private Netlify route, configure `OPENAI_API_KEY`, `OPENAI_BASE_URL` if using a compatible provider, and `OPENAI_CHAT_MODEL` to a vision-capable model, then set the app API endpoint to `/api/chat`.
 - Image bytes are held in memory for the active session and are not written into browser conversation history. The server proxy validates image MIME types and caps the request size.
