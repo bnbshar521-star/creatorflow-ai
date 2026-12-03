@@ -809,3 +809,11 @@ html[dir="rtl"] .sidebar{transform:translateX(110%)}
  .composer-inner{border-radius:20px}
  .messages{padding-inline:12px}
 }
+
+
+/* Image attachment previews and message gallery */
+.image-attachment-chip{max-width:260px}
+.image-attachment-chip img{width:30px;height:30px;object-fit:cover;border-radius:6px;flex-shrink:0}
+.message-image-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.message-image-gallery img{width:min(180px,42vw);max-height:190px;object-fit:cover;border-radius:12px;border:1px solid #27415F;background:#0A111D}
+#addImagesBtn:not(:disabled){cursor:pointer}
