@@ -176,7 +176,8 @@
       const val = t(node.getAttribute("data-i18n-placeholder"));
       if (typeof val === "string") node.setAttribute("placeholder", val);
     });
-    el("langToggleLabel").textContent = settings.lang === "ar" ? "EN" : "AR";
+    const langToggleLabel = el("langToggleLabel");
+    if (langToggleLabel) langToggleLabel.textContent = settings.lang === "ar" ? "EN" : "AR";
     renderSuggestions();
     populateAgents();
     populateProjects();
@@ -861,14 +862,6 @@
     el("settingsBtn").addEventListener("click", openSettings);
     settingsDialog.addEventListener("close", applySettingsFromDialog);
     el("exportChatBtn").addEventListener("click", exportActiveChat);
-
-    el("langToggleBtn").addEventListener("click", () => {
-      settings.lang = settings.lang === "ar" ? "en" : "ar";
-      saveSettings();
-      applyI18n();
-      renderChatList(searchInput.value);
-      renderMessages();
-    });
 
     el("agentSelect").addEventListener("change", () => { settings.agent = el("agentSelect").value; saveSettings(); });
 
