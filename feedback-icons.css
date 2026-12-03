@@ -24,8 +24,8 @@
 .msg-actions button.feedback-btn::before {
   content: "";
   display: block;
-  width: 23px;
-  height: 23px;
+  width: 18px;
+  height: 18px;
   background: currentColor;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
@@ -62,5 +62,58 @@
     min-width: 34px !important;
     height: 34px !important;
   }
-  .msg-actions button.feedback-btn::before { width: 23px; height: 23px; }
+  .msg-actions button.feedback-btn::before { width: 18px; height: 18px; }
+}
+
+/* Unified action row: copy, like and dislike share one exact icon grid */
+.msg-actions{
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-start !important;
+  flex-wrap:nowrap !important;
+  gap:8px !important;
+  min-height:32px !important;
+}
+.msg-actions button.action-icon-btn,
+.msg-actions button.feedback-btn,
+.msg-actions button.copy-action{
+  box-sizing:border-box !important;
+  width:32px !important;
+  min-width:32px !important;
+  max-width:32px !important;
+  height:32px !important;
+  min-height:32px !important;
+  margin:0 !important;
+  padding:0 !important;
+  display:inline-flex !important;
+  flex:0 0 32px !important;
+  align-items:center !important;
+  justify-content:center !important;
+  vertical-align:middle !important;
+  border:0 !important;
+  border-radius:6px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  transform:none !important;
+}
+.msg-actions button.copy-action svg,
+.msg-actions button.action-icon-btn:not(.feedback-btn) svg{
+  display:block !important;
+  width:18px !important;
+  height:18px !important;
+  flex:0 0 18px !important;
+}
+.msg-actions button.feedback-btn::before{
+  width:18px !important;
+  height:18px !important;
+  flex:0 0 18px !important;
+}
+.msg-actions .action-divider{display:none !important}
+@media(max-width:560px){
+ .msg-actions button.action-icon-btn,
+ .msg-actions button.feedback-btn,
+ .msg-actions button.copy-action{
+   width:32px !important;min-width:32px !important;max-width:32px !important;
+   height:32px !important;min-height:32px !important;flex-basis:32px !important;
+ }
 }
