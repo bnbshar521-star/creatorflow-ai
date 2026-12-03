@@ -992,7 +992,7 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${sessionData.session.access_token}`,
       },
-      body: JSON.stringify({ messages }),
+      body: JSON.stringify({ messages, agent: settings.agent || "auto" }),
       signal: abortController.signal,
     });
 
