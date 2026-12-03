@@ -43,7 +43,7 @@
       languageLabel: "Language",
       themeLabel: "Appearance",
       apiEndpointLabel: "API endpoint (OpenAI-compatible)",
-      apiKeyLabel: "API key (optional — stays on this device)",
+      apiKeyLabel: "Groq API key (required — stays on this device)",
       settingsNote: "Groq requires an API key. Its free tier has usage limits and is not unlimited. Your key is stored only in this browser; never share it or paste it on a public device.",
       creatorContextLabel: "Your brand / creator brief",
       creatorContextHint: "Describe your audience, niche, tone, offers, goals and rules. Saved only in this browser.",
@@ -81,7 +81,7 @@
       languageLabel: "اللغة",
       themeLabel: "المظهر",
       apiEndpointLabel: "رابط الـ API (متوافق مع OpenAI)",
-      apiKeyLabel: "مفتاح الـ API (اختياري — يبقى على جهازك فقط)",
+      apiKeyLabel: "مفتاح Groq API (مطلوب — يبقى على جهازك فقط)",
       settingsNote: "يتطلب Groq مفتاح API. الخطة المجانية لها حدود استخدام وليست غير محدودة. يُحفظ المفتاح في هذا المتصفح فقط؛ لا تشاركه ولا تلصقه على جهاز عام.",
       creatorContextLabel: "نبذة علامتك التجارية / نشاطك",
       creatorContextHint: "اكتب جمهورك ومجالك ونبرة المحتوى وعروضك وأهدافك والقواعد المهمة. تُحفظ في هذا المتصفح فقط.",
@@ -984,6 +984,12 @@
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      if (res.status === 401) {
+        throw new Error(settings.lang === "ar" ? "مفتاح Groq غير موجود أو غير صحيح. أضف المفتاح من الإعدادات." : "Groq API key is missing or invalid. Add a valid key in Settings.");
+      }
+      if (res.status === 429) {
+        throw new Error(settings.lang === "ar" ? "وصلت إلى حد الاستخدام المؤقت في Groq. انتظر قليلاً ثم أعد المحاولة." : "Groq rate limit reached. Wait a little, then try again.");
+      }
       throw new Error(`HTTP ${res.status}${text ? " — " + text.slice(0, 200) : ""}`);
     }
 
