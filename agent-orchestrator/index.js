@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const MAX_INPUT_CHARS = 7000;
+const MAX_INPUT_CHARS = 14000;
 
 function parseStructuredOutput(value) {
   const raw = String(value || "").trim();
