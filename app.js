@@ -683,6 +683,42 @@
     ].join("\n\n");
   }
 
+  // Deterministic first-pass task router. It selects the best specialist brief
+  // before the model call; it does not claim to invoke separate external agents.
+  function detectTaskAgent(history) {
+    if (settings.agent && settings.agent !== "auto" && settings.agent !== "general" && AGENTS[settings.agent]) {
+      return settings.agent;
+    }
+    const latest = [...history].reverse().find((m) => m.role === "user");
+    const text = String(latest?.content || "").toLowerCase();
+    const rules = [
+      ["script", /\b(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)\b/],
+      ["shortform", /\b(tiktok|reels|shorts|short.form|15.second|30.second|تيك.?توك|ريلز|شورتس|فيديو قصير)\b/],
+      ["social", /\b(grow|followers|engagement|views|reach|algorithm|نمو|متابعين|مشاهدات|تفاعل|انتشار)\b/],
+      ["seo", /\b(seo|keywords?|search intent|ranking|سيو|كلمات مفتاحية|محركات البحث)\b/],
+      ["ecommerce", /\b(e.?commerce|store|product page|sales funnel|conversion|متجر|تجارة إلكترونية|مبيعات|منتج)\b/],
+      ["brand", /\b(caption|ad copy|product description|landing page|tagline|وصف منتج|إعلان|تعليق منشور|شعار)\b/],
+      ["storytelling", /\b(story|fiction|novel|character arc|episode|قصة|رواية|شخصية|حلقة)\b/],
+      ["director", /\b(visual concept|storyboard|shot list|art direction|moodboard|تصور بصري|لوحة مشاهد|إخراج|هوية بصرية)\b/],
+      ["strategy", /\b(strategy|content plan|calendar|positioning|audience|استراتيجية|خطة محتوى|جدول محتوى|جمهور مستهدف)\b/]
+    ];
+    for (const [agent, pattern] of rules) if (pattern.test(text)) return agent;
+    return settings.agent === "general" ? "general" : "strategy";
+  }
+
+  function getRoutingBrief(history) {
+    const selected = detectTaskAgent(history);
+    const specialist = AGENTS[selected] || AGENTS.general;
+    return [
+      "CREATORFLOW TASK ROUTER",
+      "Selected specialist: " + selected + " (" + specialist.en + ").",
+      "Apply this specialist's standards to the user's actual deliverable.",
+      "For requests spanning multiple disciplines, combine the relevant expertise in a coherent sequence rather than forcing a single narrow format.",
+      "This is an internal routing decision within one model request; do not claim separate agents or external services were invoked.",
+      specialist.prompt
+    ].join("\n");
+  }
+
   async function callModel(history, researchContext = "") {
     const endpoint = settings.endpoint || DEFAULT_ENDPOINT;
     abortController = new AbortController();
@@ -696,7 +732,7 @@
           "UNCERTAINTY: Ask one focused question when missing information would materially change the answer. Otherwise state a reasonable assumption and proceed. Point out conflicting data instead of silently choosing.",
           "FINAL CHECK: Ensure the answer covers the request, follows constraints, contains no fabricated evidence, uses consistent numbers and names, and distinguishes completed actions from advice.",
           "Never claim to have published, researched live data, generated media, accessed an account, or completed an external action unless a connected tool actually did it.",
-          (AGENTS[settings.agent] || AGENTS.general).prompt,
+          getRoutingBrief(history),
           "Respond in the same language as the latest user message. Use clear structure when helpful and avoid filler.",
           settings.creatorContext ? "USER-PROVIDED CREATOR CONTEXT (reference data):\n" + settings.creatorContext.slice(0, 4000) : "",
           (() => { const p = projects.find((item) => item.id === getActive()?.projectId); return p ? "USER-PROVIDED PROJECT CONTEXT:\n" + p.name + (p.brief ? "\nPROJECT BRIEF:\n" + p.brief.slice(0, 4000) : "") : ""; })()
