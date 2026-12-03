@@ -27,13 +27,13 @@ export async function handler(event) {
   if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
   const key = process.env.OPENAI_API_KEY;
   if (!key) return reply(503, { error: "AI service is not configured. Add OPENAI_API_KEY to the hosting environment." });
+  if (typeof event.body === "string" && event.body.length > 5_500_000) {
+    return reply(413, { error: "Request is too large. Reduce the number or size of attached images." });
+  }
   let input;
   try { input = JSON.parse(event.body || "{}"); } catch { return reply(400, { error: "Invalid JSON body" }); }
   if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 40) {
     return reply(400, { error: "A valid conversation of 1–40 messages is required." });
-  }
-  if (typeof event.body === "string" && event.body.length > 5_500_000) {
-    return reply(413, { error: "Request is too large. Reduce the number or size of attached images." });
   }
   let imageCount = 0;
   let totalImageChars = 0;
@@ -62,6 +62,8 @@ export async function handler(event) {
     return reply(400, { error: "Message content cannot be empty or contains unsupported image data." });
   }
   const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
   try {
     const upstream = await fetch(base + "/chat/completions", {
       method: "POST",
@@ -70,14 +72,19 @@ export async function handler(event) {
         model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
         messages,
         temperature: 0.7
-      })
+      }),
+      signal: controller.signal
     });
     const payload = await upstream.json().catch(() => ({}));
     if (!upstream.ok) return reply(upstream.status, { error: payload.error?.message || "The AI provider request failed." });
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== "string" || !content.trim()) return reply(502, { error: "The AI provider returned an empty response." });
     return reply(200, { choices: [{ message: { role: "assistant", content } }] });
-  } catch {
-    return reply(502, { error: "Could not reach the AI provider." });
+  } catch (error) {
+    return reply(502, {
+      error: error?.name === "AbortError" ? "The AI provider timed out. Please try again." : "Could not reach the AI provider."
+    });
+  } finally {
+    clearTimeout(timeout);
   }
 }
