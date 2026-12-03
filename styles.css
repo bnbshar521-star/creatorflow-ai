@@ -1307,3 +1307,88 @@ html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
     flex-basis:26px!important;width:26px!important;min-width:26px!important;height:26px!important;
   }
 }
+
+
+/* Final mobile polish: compact type, aligned feedback icons, lifted composer */
+.msg.assistant .bubble,
+.msg.assistant .bubble :is(p,li,blockquote,td,th),
+.msg.user .bubble{
+  font-size:11.5px!important;
+}
+.msg-actions{
+  display:flex!important;
+  align-items:center!important;
+  gap:7px!important;
+  min-height:28px!important;
+}
+.msg-actions button.action-icon-btn,
+.msg-actions button.action-icon-btn:hover,
+.msg-actions button.action-icon-btn:active,
+.msg-actions button.action-icon-btn.is-selected,
+.msg-actions button.action-icon-btn.is-copied{
+  flex:0 0 28px!important;
+  width:28px!important;
+  min-width:28px!important;
+  max-width:28px!important;
+  height:28px!important;
+  min-height:28px!important;
+  padding:0!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:6px!important;
+  background:transparent!important;
+}
+.msg-actions button.action-icon-btn svg{
+  width:17px!important;
+  height:17px!important;
+  flex:0 0 17px!important;
+  display:block!important;
+  stroke-width:1.8!important;
+}
+.composer{
+  padding-top:10px!important;
+  padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))!important;
+}
+.composer-inner{
+  min-height:50px!important;
+  padding:6px 8px!important;
+  gap:7px!important;
+  border-radius:19px!important;
+}
+#promptInput{
+  min-height:32px!important;
+  max-height:120px!important;
+  padding:4px 0!important;
+  font-size:12px!important;
+  line-height:1.45!important;
+}
+.attach-btn,.send-btn,.stop-btn{
+  width:31px!important;
+  height:31px!important;
+  min-width:31px!important;
+  border-radius:50%!important;
+}
+.attach-btn .icon,.send-btn .icon,.stop-btn .icon{
+  width:16px!important;
+  height:16px!important;
+}
+.composer-hint{font-size:9.5px!important;margin-top:6px!important}
+@media(max-width:560px){
+  .messages{padding-inline:5px!important}
+  .msg.assistant .bubble,
+  .msg.assistant .bubble :is(p,li,blockquote,td,th),
+  .msg.user .bubble{font-size:10.5px!important}
+  .msg-actions{gap:6px!important}
+  .msg-actions button.action-icon-btn,
+  .msg-actions button.action-icon-btn:hover,
+  .msg-actions button.action-icon-btn.is-selected,
+  .msg-actions button.action-icon-btn.is-copied{
+    flex-basis:27px!important;width:27px!important;min-width:27px!important;height:27px!important;
+  }
+  .composer{padding-inline:10px!important;padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))!important}
+  .composer-inner{min-height:47px!important;padding:5px 7px!important}
+  #promptInput{font-size:11.5px!important;min-height:30px!important}
+  .attach-btn,.send-btn,.stop-btn{width:29px!important;height:29px!important;min-width:29px!important}
+}
