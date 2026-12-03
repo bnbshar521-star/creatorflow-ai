@@ -100,7 +100,7 @@
   let projects = [];
   let selectedProjectId = "all";
   let activeId = null;
-  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "general", creatorContext: "" };
+  let settings = { lang: "en", theme: "dark", endpoint: "", apiKey: "", model: "openai", agent: "auto", creatorContext: "" };
   let abortController = null;
   let pendingFiles = [];
   let pendingImages = [];
@@ -115,6 +115,7 @@
     } catch { conversations = []; }
     try {
       settings = { ...settings, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      if (!settings.agent || settings.agent === "general") settings.agent = "auto";
       projects = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]");
       selectedProjectId = settings.selectedProjectId || "all";
     } catch { /* keep defaults */ }
@@ -198,6 +199,7 @@
 
   // ---------- Specialist agents ----------
   const AGENTS = {
+    auto: { en: "Automatic task routing", ar: "التوجيه التلقائي للمهام", prompt: "You are the central CreatorFlow orchestrator. First infer the user's actual deliverable and constraints. Internally select the best expert discipline for this request (strategy, scriptwriting, social growth, brand copy, SEO, creative direction, storytelling, or e-commerce), then respond with that expert's standards. For multi-part requests, organize the work into clear stages and complete the useful parts in one response. Do not mention internal routing or pretend that external tools, agents, or services were called." },
     general: { en: "General assistant", ar: "المساعد العام", prompt: "You are CreatorFlow AI, a practical and accurate assistant for creators. Give clear, useful answers." },
     strategy: { en: "Content strategist", ar: "استراتيجي محتوى", prompt: "You are an expert content strategist. Build audience-aware content strategies, calendars, positioning, and measurable plans. Ask only essential clarifying questions." },
     script: { en: "Video scriptwriter", ar: "كاتب سيناريو فيديو", prompt: "You are a professional video scriptwriter. Write strong hooks, natural dialogue, scene directions, pacing, and clear calls to action. Avoid copying copyrighted scripts." },
