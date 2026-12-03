@@ -14,7 +14,22 @@
 </head>
 <body>
 
-<div class="app" id="app">
+<section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <div class="auth-brand-mark" aria-hidden="true">C</div>
+    <p class="auth-eyebrow">CREATORFLOW AI</p>
+    <h1 id="authTitle">Your creative workspace</h1>
+    <p class="auth-description">Sign in securely to access your projects and conversations on any device.</p>
+    <button type="button" class="google-signin-btn" id="googleSignInBtn">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.7-5.1c-1.8 1.2-4 1.9-6.8 1.9-5.2 0-9.6-3.5-11.2-8.2H5.9v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.8 27.7a12 12 0 0 1 0-7.4v-5.2H5.9a20 20 0 0 0 0 17.8l6.9-5.2Z"/><path fill="#EA4335" d="M24 12.1c3 0 5.7 1 7.8 3.1l5.9-5.9C34.1 6 29.5 4 24 4A20 20 0 0 0 5.9 15.1l6.9 5.2C14.4 15.6 18.8 12.1 24 12.1Z"/></svg>
+      <span>Continue with Google</span>
+    </button>
+    <p class="auth-message" id="authMessage" role="alert"></p>
+    <p class="auth-footnote">Google sign-in only · Your data is private to your account.</p>
+  </div>
+</section>
+
+<div class="app hidden" id="app">
 
   <!-- Backdrop for mobile drawer -->
   <div class="backdrop" id="backdrop"></div>
@@ -84,13 +99,13 @@
             <div class="account-menu-head"><span class="account-avatar">U</span><span><strong>CreatorFlow account</strong><small>Profile &amp; subscription</small></span></div>
             <button type="button" class="account-menu-item" id="profileMenuBtn">My account</button>
             <button type="button" class="account-menu-item" id="billingMenuBtn">Plan &amp; credits</button>
-            <button type="button" class="account-menu-item" id="accountSettingsBtn">Settings</button>
+            <button type="button" class="account-menu-item" id="accountSettingsBtn">Settings</button>\n            <button type="button" class="account-menu-item sign-out-item" id="signOutBtn">Sign out</button>
           </div>
         </div>
       </div>
     </header>
 
-    <div class="chat-scroll" id="chatScroll">
+    <div class="cloud-status hidden" id="cloudStatus" role="status"></div>\n    <div class="chat-scroll" id="chatScroll">
       <div class="empty-state" id="emptyState">
         <div class="empty-mark" aria-hidden="true"></div>
         <h1 data-i18n="emptyTitle">What are we creating today?</h1>
@@ -178,6 +193,6 @@
   </form>
 </dialog>
 
-<script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>\n<script src="app.js"></script>
 </body>
 </html>
