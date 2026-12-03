@@ -85,6 +85,27 @@ export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
 }
 
+
+async function callTaskRpc(env, functionName, args) {
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return null;
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
+    method: "POST",
+    headers: {
+      "apikey": key,
+      "Authorization": `Bearer ${key}`,
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify(args)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`Task tracking request failed (${response.status}): ${detail.slice(0, 300)}`);
+  }
+  return response.json();
+}
+
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   const allowedOrigin = origin === ALLOWED_ORIGIN ||
@@ -145,6 +166,37 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
   }
 
+  let task = null;
+  if (env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const idempotencyKey = typeof body?.idempotencyKey === "string" ? body.idempotencyKey : "";
+      if (!/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
+        return json({ error: "A valid request idempotency key is required.", code: "INVALID_IDEMPOTENCY_KEY" }, 400, origin);
+      }
+      task = await callTaskRpc(env, "create_agent_task", {
+        p_task_type: "chat_response",
+        p_payload: {
+          user_id: verifiedUser.id,
+          routed_to: selectedAgent,
+          message_count: safeMessages.length
+        },
+        p_idempotency_key: idempotencyKey
+      });
+      if (!task?.id || task.status !== "pending") {
+        return json({ error: "This request was already accepted or processed. Start a new message instead of reusing its request key.", code: "DUPLICATE_REQUEST" }, 409, origin);
+      }
+      task = await callTaskRpc(env, "transition_agent_task", {
+        p_task_id: task.id,
+        p_expected_status: "pending",
+        p_new_status: "running",
+        p_result: null,
+        p_error_message: null
+      });
+    } catch {
+      return json({ error: "Task tracking is unavailable. The AI request was not started.", code: "TASK_TRACKING_UNAVAILABLE" }, 503, origin);
+    }
+  }
+
   try {
     const result = await env.AI.run(MODEL, {
       messages: [
@@ -174,14 +226,40 @@ export async function onRequestPost({ request, env }) {
     if (typeof reply !== "string" || !reply.trim()) {
       return json({ error: "Workers AI returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
     }
+    if (task?.id) {
+      try {
+        await callTaskRpc(env, "transition_agent_task", {
+          p_task_id: task.id,
+          p_expected_status: "running",
+          p_new_status: "completed",
+          p_result: { model: MODEL, routed_to: selectedAgent, output_chars: reply.trim().length },
+          p_error_message: null
+        });
+      } catch {
+        return json({ error: "The response was generated, but its task status could not be saved. Check task tracking before retrying.", code: "TASK_FINALIZE_FAILED" }, 503, origin);
+      }
+    }
     return json({
       reply: reply.trim(),
       model: MODEL,
       role: "central_orchestrator",
       routed_to: selectedAgent,
-      specialist: specialist.label
+      specialist: specialist.label,
+      task_id: task?.id || null,
+      task_tracking: task?.id ? "enabled" : "not_configured"
     }, 200, origin);
   } catch (error) {
+    if (task?.id) {
+      try {
+        await callTaskRpc(env, "transition_agent_task", {
+          p_task_id: task.id,
+          p_expected_status: "running",
+          p_new_status: "failed",
+          p_result: null,
+          p_error_message: "AI provider request failed"
+        });
+      } catch { /* Preserve the original AI error response. */ }
+    }
     const message = String(error?.message || "");
     const status = /429|capacity|rate.?limit/i.test(message) ? 429 : 502;
     return json({
