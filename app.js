@@ -979,9 +979,19 @@
         : message.content
     }));
 
+    const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+    if (sessionError || !sessionData?.session?.access_token) {
+      throw new Error(settings.lang === "ar"
+        ? "سجّل الدخول بحساب Google أولاً حتى تستخدم CreatorFlow AI."
+        : "Please sign in with Google before using CreatorFlow AI.");
+    }
+
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sessionData.session.access_token}`,
+      },
       body: JSON.stringify({ messages }),
       signal: abortController.signal,
     });
