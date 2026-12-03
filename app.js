@@ -21,7 +21,7 @@
   let workspaceUserId = null;
   let workspaceInitPromise = null;
   let cloudWriteQueue = Promise.resolve();
-  const DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+  const DEFAULT_ENDPOINT = "/api/chat";
 
   const MODELS = [
     { id: "openai/gpt-oss-20b", label: "Groq · GPT OSS 20B" },
@@ -949,7 +949,7 @@
   }
 
   async function callModel(history, researchContext = "") {
-    const endpoint = settings.endpoint || DEFAULT_ENDPOINT;
+    const endpoint = DEFAULT_ENDPOINT;
     abortController = new AbortController();
     const body = {
       model: settings.model || "openai",
@@ -972,34 +972,37 @@
       stream: false,
       temperature: 0.25,
     };
-    const headers = { "Content-Type": "application/json" };
-    if (settings.apiKey) headers["Authorization"] = "Bearer " + settings.apiKey;
+    const messages = body.messages.map((message) => ({
+      role: message.role,
+      content: Array.isArray(message.content)
+        ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
+        : message.content
+    }));
 
     const res = await fetch(endpoint, {
       method: "POST",
-      headers,
-      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
       signal: abortController.signal,
     });
 
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      if (res.status === 401) {
-        throw new Error(settings.lang === "ar" ? "مفتاح Groq غير موجود أو غير صحيح. أضف المفتاح من الإعدادات." : "Groq API key is missing or invalid. Add a valid key in Settings.");
+      if (data.code === "OPENAI_KEY_NOT_CONFIGURED") {
+        throw new Error(settings.lang === "ar"
+          ? "العقل المركزي جاهز برمجياً، لكن لم تتم إضافة مفتاح OpenAI إلى أسرار Cloudflare بعد."
+          : "The central AI is ready in code, but the OpenAI key has not been added to Cloudflare secrets yet.");
       }
       if (res.status === 429) {
-        throw new Error(settings.lang === "ar" ? "وصلت إلى حد الاستخدام المؤقت في Groq. انتظر قليلاً ثم أعد المحاولة." : "Groq rate limit reached. Wait a little, then try again.");
+        throw new Error(settings.lang === "ar" ? "طلبات كثيرة حالياً. انتظر قليلاً ثم أعد المحاولة." : "Too many requests. Please wait and try again.");
       }
-      throw new Error(`HTTP ${res.status}${text ? " — " + text.slice(0, 200) : ""}`);
+      throw new Error(data.error || ("HTTP " + res.status));
     }
 
-    const data = await res.json();
-    const content =
-      data?.choices?.[0]?.message?.content ??
-      (typeof data === "string" ? data : null);
-
-    if (!content) throw new Error("Unexpected response shape from API");
-    return content.trim();
+    if (typeof data.reply !== "string" || !data.reply.trim()) {
+      throw new Error("Unexpected response from CreatorFlow server.");
+    }
+    return data.reply.trim();
   }
 
   function stopGeneration() {
