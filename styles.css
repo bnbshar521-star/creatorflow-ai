@@ -925,3 +925,50 @@ html[lang="ar"] .bubble{font-size:16px;line-height:1.95;word-spacing:.015em}
   .msg-actions{opacity:1;gap:6px}
   .msg-actions .action-icon-btn{width:31px;height:31px;min-width:31px}
 }
+
+
+/* Feedback icons match the copy action: minimal, transparent, no circles */
+.msg-actions .action-icon-btn,
+.msg-actions .action-icon-btn:hover,
+.msg-actions .action-icon-btn:active,
+.msg-actions .action-icon-btn.is-selected,
+.msg-actions .action-icon-btn.is-copied{
+  width:28px;
+  height:28px;
+  min-width:28px;
+  padding:0;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  box-shadow:none;
+  transform:none;
+}
+.msg-actions .action-icon-btn{
+  color:rgba(220,232,249,.68);
+}
+.msg-actions .action-icon-btn:hover{
+  color:rgba(235,244,255,.96);
+  background:rgba(125,160,205,.07);
+}
+.msg-actions .feedback-btn{
+  font-size:15px;
+  opacity:.72;
+  filter:grayscale(.15);
+}
+.msg-actions .feedback-btn:hover{
+  opacity:1;
+  filter:none;
+}
+.msg-actions .feedback-btn.is-selected{
+  color:#79B5FF;
+  background:transparent;
+  border:0;
+  box-shadow:none;
+  opacity:1;
+  filter:none;
+}
+.msg-actions .copy-action.is-copied{
+  color:#79B5FF;
+  background:transparent;
+  border:0;
+}
