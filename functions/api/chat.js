@@ -1,9 +1,10 @@
-// CreatorFlow AI — secure server-side chat endpoint (Cloudflare Pages Function)
-// Add OPENAI_API_KEY as a Cloudflare Pages secret before enabling live AI.
+// CreatorFlow AI — Cloudflare Workers AI chat endpoint.
+// Uses Cloudflare's AI binding; no third-party API key is required.
+const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type",
   "Content-Type": "application/json; charset=utf-8",
 };
 
@@ -34,51 +35,45 @@ export async function onRequestPost({ request, env }) {
         typeof item.content !== "string" || item.content.length > 12000) {
       return json({ error: "Invalid message format." }, 400);
     }
-    safeMessages.push({ role: item.role, content: item.content });
+    if (item.role !== "system") {
+      safeMessages.push({ role: item.role, content: item.content });
+    }
   }
 
-  if (!env.OPENAI_API_KEY) {
+  if (!env.AI || typeof env.AI.run !== "function") {
     return json({
-      error: "The central AI is not configured yet.",
-      code: "OPENAI_KEY_NOT_CONFIGURED"
+      error: "Workers AI is not connected to this Pages project yet.",
+      code: "AI_BINDING_NOT_CONFIGURED"
     }, 503);
   }
 
-  const model = env.OPENAI_MODEL || "gpt-4o-mini";
   try {
-    const upstream = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "system",
-            content: "You are the central assistant for CreatorFlow AI. Understand the user's goal, respond clearly, and do not claim that specialist agents or external tools have run unless they are actually connected and invoked."
-          },
-          ...safeMessages.filter(message => message.role !== "system")
-        ],
-        temperature: 0.7
-      })
+    const result = await env.AI.run(MODEL, {
+      messages: [
+        {
+          role: "system",
+          content: "You are the central assistant for CreatorFlow AI. Understand the user's goal, respond clearly in the user's language, and do not claim that specialist agents or external tools have run unless they are actually connected and invoked."
+        },
+        ...safeMessages
+      ],
+      temperature: 0.25,
+      max_tokens: 1400,
+      chat_template_kwargs: { enable_thinking: false }
     });
 
-    const result = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      return json({
-        error: result?.error?.message || "The AI provider returned an error.",
-        code: "AI_PROVIDER_ERROR"
-      }, upstream.status === 429 ? 429 : 502);
-    }
-
-    const reply = result?.choices?.[0]?.message?.content;
+    const reply = result?.response || result?.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) {
-      return json({ error: "The AI provider returned an empty response." }, 502);
+      return json({ error: "Workers AI returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502);
     }
-    return json({ reply, model, role: "central_orchestrator" });
-  } catch {
-    return json({ error: "Could not reach the AI provider.", code: "UPSTREAM_UNAVAILABLE" }, 502);
+    return json({ reply: reply.trim(), model: MODEL, role: "central_orchestrator" });
+  } catch (error) {
+    const message = String(error?.message || "");
+    const status = /429|capacity|rate.?limit/i.test(message) ? 429 : 502;
+    return json({
+      error: status === 429
+        ? "The free AI capacity is busy or has reached its daily limit. Please try again later."
+        : "Workers AI could not complete this request. Please try again.",
+      code: status === 429 ? "AI_CAPACITY_LIMIT" : "AI_PROVIDER_ERROR"
+    }, status);
   }
 }
