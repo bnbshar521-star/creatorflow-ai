@@ -76,3 +76,26 @@ The database schema is in `supabase/schema.sql`. It creates:
 6. Configure Auth → URL Configuration with the deployed CreatorFlow site URL as the Site URL and add the exact deployed URL to Redirect URLs.
 
 **Database status (2026-12-03):** The schema has been applied to the connected `CreatorFlow AI` Supabase project and verified. The `profiles`, `projects`, and `conversations` tables exist with RLS enabled. The frontend sign-in and cloud-sync integration is a separate remaining implementation step; until that is completed, the website continues using browser-local storage. Do not assume existing browser data is backed up to the cloud.
+
+## Google-only sign-in and cloud sync
+
+The frontend now uses the pinned Supabase JavaScript SDK and Google OAuth only. Signed-in users have per-account cloud projects and conversation history; local browser storage is namespaced by Supabase user ID as an offline cache. Existing local conversations are imported into the first Google account used on that browser.
+
+### One-time Google provider setup (required before sign-in can succeed)
+
+1. In Supabase, open **Authentication → Sign In / Providers → Google** and enable Google.
+2. Create a Google OAuth client of type **Web application** in Google Cloud Console.
+3. In the Google OAuth client, add this authorized redirect URI:
+   `https://rkapweycieakywvnhwsw.supabase.co/auth/v1/callback`
+4. Copy the Google Client ID and Client Secret into the Supabase Google provider fields and save. Do not put the Client Secret in GitHub or frontend code.
+5. In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed CreatorFlow Pages URL and add that exact URL (including `/creatorflow-ai/` if it is the project Pages path) to the Redirect URLs allow list.
+6. Keep Google as the only sign-in option exposed by the app. The frontend rejects sessions without a Google identity.
+
+The browser uses only the Supabase project URL and publishable key. Never expose a service-role or secret key. Google OAuth cannot be completed until the owner supplies and configures their own Google OAuth Client ID and Client Secret in Supabase.
+
+### Cloud data behavior
+- RLS restricts projects and conversations to the signed-in user.
+- Local projects and conversations are uploaded on first sign-in, then read from Supabase.
+- Subsequent project/conversation changes are synchronized to the signed-in user's rows.
+- Image binary attachments are not stored in the cloud conversation history; text and other supported message metadata are saved.
+- If cloud access is temporarily unavailable, the browser cache remains available and a status notice is shown.
