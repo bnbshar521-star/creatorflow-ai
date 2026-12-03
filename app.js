@@ -972,12 +972,14 @@
       stream: false,
       temperature: 0.25,
     };
-    const messages = body.messages.map((message) => ({
-      role: message.role,
-      content: Array.isArray(message.content)
-        ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
-        : message.content
-    }));
+    const messages = body.messages
+      .filter((message) => message.role === "user" || message.role === "assistant")
+      .map((message) => ({
+        role: message.role,
+        content: Array.isArray(message.content)
+          ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
+          : message.content
+      }));
 
     const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
     if (sessionError || !sessionData?.session?.access_token) {
