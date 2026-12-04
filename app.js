@@ -1320,11 +1320,6 @@
   // ---------- Init ----------
 
   async function init() {
-    const googleButton = el("googleSignInBtn");
-    if (googleButton && !googleButton.dataset.authClickBound) {
-      googleButton.dataset.authClickBound = "true";
-      googleButton.addEventListener("click", startGoogleSignIn);
-    }
     if (!window.supabase?.createClient) {
       showCloudStatus("Supabase client could not load. Refresh the page.");
       el("authMessage").textContent = "Authentication service failed to load. Please refresh.";
@@ -1341,6 +1336,15 @@
     }
     await handleAuthSession(data.session);
   }
+
+  // Delegate the sign-in click at document capture phase.
+  document.addEventListener("click", (event) => {
+    const button = event.target && event.target.closest ? event.target.closest("#googleSignInBtn") : null;
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    startGoogleSignIn();
+  }, true);
 
   document.addEventListener("DOMContentLoaded", init);
 })();
