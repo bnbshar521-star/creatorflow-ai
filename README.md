@@ -22,6 +22,17 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Payment processing, subscriptions/credits, image/video generation, and autonomous execution agents are not implemented yet.
 
 
+## CreatorFlow Studio tools
+
+Open **Explore tools** from the signed-in workspace to access CreatorFlow Studio.
+
+- **Image Lab:** preview a local image, resize it, convert it to WebP/JPEG/PNG, and download the result. If only width or height is entered, the other dimension is calculated to preserve aspect ratio. Canvas output is capped at 40 million pixels.
+- **Video Lab:** inspect local video metadata, preview a selected time range, and export that range as WebM when the browser supports MediaRecorder and canvas capture. MP4 export is not provided.
+- **Prompt Studio:** assemble reusable prompt templates for images, videos, consistent characters, and product ads. It does not call an AI model.
+- **Brand Kit:** save brand name, tagline, voice/audience notes, and colors in the current browser's local storage; export CSS color tokens.
+
+Studio image/video processing happens in the browser. Selected files are not uploaded by these tools. Brand Kit data is local to the browser profile and is not cloud-synced. Browser support varies, especially for WebM export on mobile devices.
+
 ## Local file attachments
 - Attach up to 5 plain-text files per message: `.txt`, `.md`, `.csv`, and `.json`.
 - Each file is limited to 1 MB. Text is read in the browser and included in the message context; files are not uploaded to the server or saved separately by the app.
