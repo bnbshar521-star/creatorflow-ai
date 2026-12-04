@@ -1047,23 +1047,29 @@
     if (abortController) abortController.abort();
   }
 
-  // ---------- Voice typing (browser speech recognition) ----------
+  // ---------- Voice typing with a recording-style bar ----------
 
   let speechRecognition = null;
   let voiceBaseText = "";
   let voiceFinalText = "";
   let voiceInterimText = "";
 
-  function setVoiceButtonState(listening) {
+  function setVoiceRecordingState(listening) {
     const button = el("voiceInputBtn");
-    if (!button) return;
-    button.classList.toggle("is-listening", listening);
-    button.setAttribute("aria-pressed", String(listening));
-    const label = settings.lang === "ar"
-      ? (listening ? "إيقاف الإملاء الصوتي" : "الكتابة بالصوت")
-      : (listening ? "Stop voice typing" : "Start voice typing");
-    button.setAttribute("aria-label", label);
-    button.title = label;
+    const bar = el("voiceRecordingBar");
+    const textarea = el("promptInput");
+    if (button) button.classList.toggle("hidden", listening);
+    if (bar) bar.classList.toggle("hidden", !listening);
+    if (textarea) textarea.classList.toggle("voice-textarea-hidden", listening);
+    if (button) button.setAttribute("aria-pressed", String(listening));
+    const label = el("voiceRecordingLabel");
+    if (label) label.textContent = settings.lang === "ar" ? "جارٍ الاستماع..." : "Listening…";
+  }
+
+  function finishVoiceInput() {
+    if (speechRecognition) {
+      try { speechRecognition.stop(); } catch (_) {}
+    }
   }
 
   function toggleVoiceInput() {
@@ -1075,13 +1081,13 @@
       return;
     }
     if (speechRecognition) {
-      speechRecognition.stop();
+      finishVoiceInput();
       return;
     }
     try {
       speechRecognition = new SpeechRecognition();
       speechRecognition.lang = settings.lang === "ar" ? "ar" : "en-US";
-      speechRecognition.continuous = false;
+      speechRecognition.continuous = true;
       speechRecognition.interimResults = true;
       voiceBaseText = promptInput.value.trim();
       voiceFinalText = "";
@@ -1093,27 +1099,27 @@
           if (event.results[i].isFinal) voiceFinalText += transcript;
           else voiceInterimText += transcript;
         }
-        promptInput.value = [voiceBaseText, voiceFinalText, voiceInterimText]
-          .filter(Boolean).join(voiceBaseText ? " " : "");
-        autoResize();
       };
       speechRecognition.onerror = (event) => {
         if (event.error !== "no-speech" && event.error !== "aborted") {
           alert(settings.lang === "ar"
             ? "تعذّر التعرّف على الصوت. تحقق من إذن الميكروفون والاتصال."
-            : "Speech recognition failed. Check microphone permission and your connection.");
+            : "Speech recognition failed. Check microphone permission and connection.");
         }
       };
       speechRecognition.onend = () => {
         speechRecognition = null;
-        voiceInterimText = "";
-        setVoiceButtonState(false);
+        const transcript = [voiceFinalText.trim(), voiceInterimText.trim()].filter(Boolean).join(" ");
+        promptInput.value = [voiceBaseText, transcript].filter(Boolean).join(voiceBaseText && transcript ? " " : "");
+        autoResize();
+        setVoiceRecordingState(false);
+        promptInput.focus();
       };
       speechRecognition.start();
-      setVoiceButtonState(true);
+      setVoiceRecordingState(true);
     } catch (error) {
       speechRecognition = null;
-      setVoiceButtonState(false);
+      setVoiceRecordingState(false);
       alert(settings.lang === "ar" ? "تعذّر تشغيل الميكروفون." : "Could not start the microphone.");
     }
   }
@@ -1172,6 +1178,7 @@
   function wireEvents() {
     composerForm.addEventListener("submit", handleSend);
     el("voiceInputBtn")?.addEventListener("click", toggleVoiceInput);
+    el("voiceStopBtn")?.addEventListener("click", finishVoiceInput);
     const attachBtn = el("attachBtn");
     const attachMenu = el("attachMenu");
     const accountMenuBtn = el("accountMenuBtn");
