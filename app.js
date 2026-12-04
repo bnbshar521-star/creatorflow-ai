@@ -898,7 +898,10 @@
           userMessage.researchContext = researchContext;
         }
       }
-      const reply = await callModel(conv.messages.slice(0, -1), researchContext);
+      const reply = await callModel(conv.messages.slice(0, -1), researchContext, (partial) => {
+        pendingMsg.content = partial;
+        updateStreamingBubble(conv, pendingMsg);
+      });
       pendingMsg.content = reply;
       pendingMsg.pending = false;
     } catch (err) {
@@ -925,7 +928,10 @@
     renderPendingBubble();
     setSending(true);
     try {
-      target.content = await callModel(history, history[history.length - 1]?.researchContext || "");
+      target.content = await callModel(history, history[history.length - 1]?.researchContext || "", (partial) => {
+        target.content = partial;
+        updateStreamingBubble(conv, target);
+      });
     } catch (err) {
       target.content = t("errorPrefix") + (err && err.message ? err.message : String(err));
       target.error = true;
@@ -942,6 +948,17 @@
     const bubble = index >= 0 ? messagesEl.querySelector(`.msg[data-index="${index}"] .bubble`) : null;
     if (bubble) bubble.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
     scrollToBottom();
+  }
+
+  function updateStreamingBubble(conv, message) {
+    if (!conv || getActive()?.id !== conv.id) return;
+    const index = conv.messages.indexOf(message);
+    if (index < 0) return;
+    const bubble = messagesEl.querySelector(`.msg[data-index="${index}"] .bubble`);
+    if (bubble) {
+      bubble.innerHTML = formatContent(message.content);
+      scrollToBottom();
+    }
   }
 
   function setSending(isSending) {
@@ -1038,7 +1055,7 @@
     return (prefix + lines.join("\n")).slice(0, 6500);
   }
 
-  async function callModel(history, researchContext = "") {
+  async function callModel(history, researchContext = "", onChunk = null) {
     const endpoint = DEFAULT_ENDPOINT;
     abortController = new AbortController();
     const body = {
@@ -1084,13 +1101,13 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${sessionData.session.access_token}`,
       },
-      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000), conversationSummary: buildConversationMemory(history), conversationId: getActive()?.id || "", idempotencyKey: crypto.randomUUID() }),
+      body: JSON.stringify({ messages, agent: settings.agent || "auto", researchContext: String(researchContext || "").slice(0, 5000), conversationSummary: buildConversationMemory(history), conversationId: getActive()?.id || "", idempotencyKey: crypto.randomUUID(), stream: true }),
       signal: abortController.signal,
     });
 
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (data.code === "AI_BINDING_NOT_CONFIGURED") {
+      const errorData = await res.json().catch(() => ({}));
+      if (errorData.code === "AI_BINDING_NOT_CONFIGURED") {
         throw new Error(settings.lang === "ar"
           ? "الذكاء الاصطناعي جاهز برمجياً، لكن يجب تفعيل ربط Workers AI في إعدادات Cloudflare."
           : "The AI code is ready, but the Workers AI binding must be enabled in Cloudflare settings.");
@@ -1098,13 +1115,54 @@
       if (res.status === 429) {
         throw new Error(settings.lang === "ar" ? "طلبات كثيرة حالياً. انتظر قليلاً ثم أعد المحاولة." : "Too many requests. Please wait and try again.");
       }
-      throw new Error(data.error || ("HTTP " + res.status));
+      throw new Error(errorData.error || ("HTTP " + res.status));
     }
 
-    if (typeof data.reply !== "string" || !data.reply.trim()) {
-      throw new Error("Unexpected response from CreatorFlow server.");
+    // Research-heavy and multi-step requests may still return a reviewed JSON response.
+    if ((res.headers.get("content-type") || "").includes("application/json")) {
+      const data = await res.json().catch(() => ({}));
+      if (typeof data.reply !== "string" || !data.reply.trim()) {
+        throw new Error(data.error || "Unexpected response from CreatorFlow server.");
+      }
+      if (onChunk) onChunk(data.reply.trim());
+      return data.reply.trim();
     }
-    return data.reply.trim();
+
+    if (!res.body) throw new Error("Streaming is not supported by this connection.");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let completeReply = "";
+    let streamError = "";
+    const consumeLine = (line) => {
+      const value = line.trim();
+      if (!value) return;
+      let event;
+      try { event = JSON.parse(value); } catch { return; }
+      if (event.type === "delta" && typeof event.text === "string") {
+        completeReply += event.text;
+        if (onChunk) onChunk(completeReply);
+      } else if (event.type === "error") {
+        streamError = String(event.error || "The response stream failed.");
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        lines.forEach(consumeLine);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) consumeLine(buffer);
+    } finally {
+      reader.releaseLock();
+    }
+    if (streamError) throw new Error(streamError);
+    if (!completeReply.trim()) throw new Error("CreatorFlow returned an empty streamed response.");
+    return completeReply.trim();
   }
 
   function stopGeneration() {
