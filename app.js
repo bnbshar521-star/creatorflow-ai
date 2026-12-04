@@ -597,6 +597,9 @@
       const actions = document.createElement("div");
       actions.className = "msg-actions";
       actions.innerHTML = `
+        <button type="button" class="action-icon-btn speak-action" data-action="speak" aria-label="Read aloud" title="Read aloud">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"></path></svg>
+        </button>
         <button type="button" class="action-icon-btn copy-action" data-action="copy" aria-label="${t("copy")}" title="${t("copy")}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>
         </button>
@@ -639,6 +642,41 @@
           button.title = t("copy");
           button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>';
         }, 1400);
+      });
+      actions.querySelector('[data-action="speak"]').addEventListener("click", (event) => {
+        const button = event.currentTarget;
+        if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+          alert(settings.lang === "ar" ? "ميزة القراءة الصوتية غير مدعومة في هذا المتصفح." : "Read aloud is not supported in this browser.");
+          return;
+        }
+        if (button.classList.contains("is-speaking")) {
+          window.speechSynthesis.cancel();
+          button.classList.remove("is-speaking");
+          return;
+        }
+        window.speechSynthesis.cancel();
+        document.querySelectorAll('[data-action="speak"].is-speaking').forEach((item) => item.classList.remove("is-speaking"));
+        const plainText = message.content
+          .replace(/```[\\s\\S]*?```/g, " ")
+          .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, " ")
+          .replace(/\\[([^\\]]+)\\]\\(https?:\\/\\/[^)]+\\)/g, "$1")
+          .replace(/[#*_\`>|]/g, " ")
+          .replace(/https?:\\/\\/\\S+/g, " ")
+          .replace(/\\s+/g, " ").trim();
+        if (!plainText) return;
+        const utterance = new SpeechSynthesisUtterance(plainText);
+        const isArabic = /[\\u0600-\\u06FF]/.test(plainText);
+        const voices = window.speechSynthesis.getVoices();
+        const languageVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(isArabic ? "ar" : "en"));
+        const preferredVoice = languageVoices.find((voice) => /male|masculine/i.test(voice.name)) || languageVoices[0];
+        if (preferredVoice) utterance.voice = preferredVoice;
+        utterance.lang = isArabic ? "ar" : "en";
+        utterance.rate = 0.9;
+        utterance.pitch = 0.72;
+        utterance.volume = 1;
+        button.classList.add("is-speaking");
+        utterance.onend = utterance.onerror = () => button.classList.remove("is-speaking");
+        window.speechSynthesis.speak(utterance);
       });
       actions.querySelector('[data-action="regenerate"]').addEventListener("click", () => regenerateResponse(index));
       ["like", "dislike"].forEach((choice) => {
