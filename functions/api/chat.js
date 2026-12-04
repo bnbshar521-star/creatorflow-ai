@@ -155,7 +155,7 @@ function extractImageGenerationPrompt(message) {
       return prompt && prompt.length <= 1800 ? prompt : null;
     }
   } catch {}
-  const intent = /(?:\b(?:generate|create|draw|make|render|design)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|illustration|artwork)\b|\b(?:image|picture)\s+generation\b|(?:أنشئ|انشئ|اعمل|اصنع|ارسم|صمّم|صمم|ولّد|ولد)\s*(?:لي|لنا)?\s*(?:صورة|رسم|لوحة)|(?:توليد|إنشاء|انشاء)\s*(?:صورة|صور)|بدي\s+(?:صورة|ترسم|تصميم\s+صورة))/i.test(value);
+  const intent = /(?:\b(?:generate|create|draw|make|render|design)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|illustration|artwork)\b|(?:أنشئ|انشئ|اعمل|اصنع|ارسم|صمّم|صمم|ولّد|ولد)\s*(?:لي|لنا)?\s*(?:صورة|رسم|لوحة)|(?:توليد|إنشاء|انشاء)\s*(?:صورة|صور)|بدي\s+(?:صورة|ترسم|تصميم\s+صورة))/i.test(value);
   if (!intent) return null;
   return value.slice(0, 1800);
 }
