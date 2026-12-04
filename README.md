@@ -127,3 +127,12 @@ The task lifecycle is an audit/state layer around the current synchronous chat r
 - Planner, tool-selection, execution, and quality-review agents are future stages and are not active yet.
 
 Workers AI includes 10,000 Neurons per day on the Free plan. Free-plan requests fail after that daily allowance is reached; usage above the allowance on the Paid plan is billed. Do not upgrade or enable paid billing without the owner's explicit approval.
+
+
+## AI Image and Motion Video Studio
+
+- **AI Image:** signed-in Google users can generate a JPEG image from a text prompt using Cloudflare Workers AI `@cf/black-forest-labs/flux-1-schnell`. The request is authenticated server-side through `/api/generate-image`; the browser receives the generated image and downloads it locally.
+- **Motion Video:** create a short WebM clip from a still image with a smooth pan/zoom camera effect, optional title overlay, and 16:9, 9:16, or 1:1 framing. This is a local canvas animation, not AI-generated character motion.
+- **Video trim:** export a selected segment of an uploaded video as WebM when the browser supports MediaRecorder and canvas capture. MP4 export and text/image-to-video AI generation are not included.
+- Generation requires the Cloudflare Pages Workers AI binding already declared in `wrangler.toml`, a valid Google sign-in, and available Workers AI quota. Usage limits and pricing can change; check the Cloudflare dashboard before public/commercial use.
+- Image prompts are limited to 1,800 characters. Uploaded still images and video files used by the local tools stay in the browser; generated images are returned from the authenticated server endpoint and are not automatically stored in cloud projects.
