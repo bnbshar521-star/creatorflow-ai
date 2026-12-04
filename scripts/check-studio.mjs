@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
 const source = readFileSync("creatorflow-tools.js", "utf8");
+const index = readFileSync("index.html", "utf8");
+if (!index.includes('<script src="creatorflow-tools.js?v=2"></script>')) throw new Error("index.html must load the cache-busted Studio asset.");
 const match = source.match(/d\.innerHTML='([\s\S]*?)';\ndocument\.body/);
 if (!match) throw new Error("Could not locate Studio dialog markup.");
 const html = match[1];
