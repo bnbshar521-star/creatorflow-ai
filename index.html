@@ -194,43 +194,6 @@
   </form>
 </dialog>
 
-<script>
-(() => {
-  const button = document.getElementById("googleSignInBtn");
-  const message = document.getElementById("authMessage");
-  if (!button || !message) return;
-  button.addEventListener("click", async (event) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    message.textContent = "جارٍ تجهيز تسجيل الدخول...";
-    button.disabled = true;
-    button.querySelector("span").textContent = "جارٍ الاتصال بـ Google...";
-    try {
-      if (!window.supabase || !window.supabase.createClient) {
-        throw new Error("تعذر تحميل خدمة تسجيل الدخول. تحقق من اتصال الإنترنت ثم أعد فتح الصفحة.");
-      }
-      const client = window.supabase.createClient(
-        "https://rkapweycieakywvnhwsw.supabase.co",
-        "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT",
-        { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } }
-      );
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: window.location.href.split("#")[0],
-          queryParams: { prompt: "select_account" }
-        }
-      });
-      if (error) throw error;
-      message.textContent = "تم إرسال طلب تسجيل الدخول. انتظر تحويلك إلى Google...";
-    } catch (error) {
-      message.textContent = error && error.message ? error.message : "تعذر بدء تسجيل الدخول. حاول مجدداً.";
-      button.disabled = false;
-      button.querySelector("span").textContent = "Continue with Google";
-    }
-  }, true);
-})();
-</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="app.js?v=auth-capture-3"></script>
 </body>
