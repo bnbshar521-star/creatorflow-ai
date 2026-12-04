@@ -726,7 +726,11 @@
     return wrap;
   }
 
-  function scrollToBottom() {
+  function scrollToBottom(force = false) {
+    const distanceFromBottom = chatScrollEl.scrollHeight - chatScrollEl.scrollTop - chatScrollEl.clientHeight;
+    // Keep following new tokens only while the reader is already near the latest message.
+    // Never pull the chat away from someone who has scrolled up to read earlier content.
+    if (!force && distanceFromBottom > 140) return;
     chatScrollEl.scrollTop = chatScrollEl.scrollHeight;
   }
 
@@ -947,7 +951,7 @@
     const index = conv ? conv.messages.map((m) => m.role === "assistant" && m.pending).lastIndexOf(true) : -1;
     const bubble = index >= 0 ? messagesEl.querySelector(`.msg[data-index="${index}"] .bubble`) : null;
     if (bubble) bubble.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span>`;
-    scrollToBottom();
+    scrollToBottom(true);
   }
 
   function updateStreamingBubble(conv, message) {
