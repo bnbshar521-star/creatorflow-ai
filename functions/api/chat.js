@@ -65,6 +65,19 @@ function detectAgent(text) {
   return "general";
 }
 
+function parsePlannerPlan(value) {
+  const raw = String(value || "").trim();
+  try { return JSON.parse(raw); } catch {
+    const start = raw.indexOf("{"); const end = raw.lastIndexOf("}");
+    if (start >= 0 && end > start) { try { return JSON.parse(raw.slice(start, end + 1)); } catch {} }
+    return null;
+  }
+}
+function shouldCreateTaskPlan(message, analysis) {
+  const complexity = analysis && analysis.result && analysis.result.complexity;
+  const multiStep = /(step.?by.?step|plan|build|create|develop|implement|integrate|workflow|project|عدة مراحل|خطوة|خطة|ابني|أنشئ|طوّر|طور|نفّذ|نفذ|اربط|مشروع)/i.test(String(message || ""));
+  return complexity === "complex" || multiStep;
+}
 function corsHeaders(origin = "") {
   const allowed = origin === ALLOWED_ORIGIN ||
     /^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin);
@@ -228,6 +241,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
+  let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
   const hasIndependentAgentBindings = env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
   if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage)) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
@@ -272,6 +286,46 @@ export async function onRequestPost({ request, env }) {
     }
     independentAgents.status = independentAgents.used.length >= 2 ? "complete"
       : independentAgents.used.length === 1 ? "partial" : "unavailable";
+
+    const analysisResult = analysisOutcome.status === "fulfilled" ? analysisOutcome.value.result : null;
+    if (shouldCreateTaskPlan(routingContext || latestUserMessage, analysisResult)) {
+      try {
+        const planResult = await env.AI.run(MODEL, {
+          messages: [
+            { role: "system", content: [
+              "You are CreatorFlow AI Task Planning Agent.",
+              "Turn the actual user goal and conversation context into a concise execution plan before the central assistant responds.",
+              "Do not execute tasks, claim tools are available, or invent integrations. Identify capabilities that are not connected.",
+              "Break work into 2 to 7 ordered practical steps. Include dependencies, required capabilities, risks, and essential clarification.",
+              "Return ONLY valid JSON with keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
+            ].join(" ") },
+            { role: "user", content: JSON.stringify({ latestUserMessage, recentHistory: safeMessages.slice(-8), conversationMemory: agentPayload.conversationMemory }).slice(0, 9000) }
+          ],
+          temperature: 0.1, max_tokens: 850, chat_template_kwargs: { enable_thinking: false }
+        });
+        const rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
+        const parsedPlan = parsePlannerPlan(rawPlan);
+        if (parsedPlan && typeof parsedPlan.goal === "string" && Array.isArray(parsedPlan.steps)) {
+          taskPlan = {
+            status: "ready", goal: parsedPlan.goal.slice(0, 500),
+            steps: parsedPlan.steps.slice(0, 7).map((step, index) => ({
+              id: String((step && step.id) || index + 1).slice(0, 40),
+              title: String((step && step.title) || ("Step " + (index + 1))).slice(0, 160),
+              description: String((step && step.description) || "").slice(0, 700),
+              depends_on: Array.isArray(step && step.depends_on) ? step.depends_on.slice(0, 7).map(String) : [],
+              status: "planned"
+            })),
+            required_capabilities: Array.isArray(parsedPlan.required_capabilities) ? parsedPlan.required_capabilities.slice(0, 8).map(String) : [],
+            unavailable_capabilities: Array.isArray(parsedPlan.unavailable_capabilities) ? parsedPlan.unavailable_capabilities.slice(0, 8).map(String) : [],
+            risks: Array.isArray(parsedPlan.risks) ? parsedPlan.risks.slice(0, 8).map(String) : [],
+            clarification_needed: parsedPlan.clarification_needed === true,
+            clarification_question: String(parsedPlan.clarification_question || "").slice(0, 500)
+          };
+          independentAgents.results.task_planner = { agent: "task_planner", status: "completed" };
+          independentAgents.used.push("task_planner");
+        } else taskPlan.status = "unavailable";
+      } catch { taskPlan.status = "unavailable"; }
+    }
   } else if (hasIndependentAgentBindings) {
     independentAgents.status = "skipped_simple_message";
   }
@@ -289,6 +343,8 @@ export async function onRequestPost({ request, env }) {
               : "",
             "The server has routed this request to the following specialist discipline: " + specialist.label + ".",
             specialist.prompt,
+            taskPlan.status === "ready" ? "TASK PLAN (planning only; not executed): " + JSON.stringify(taskPlan).slice(0, 5000) : "",
+            taskPlan.status === "ready" ? "Use this plan to organize the response. Distinguish planned steps from completed actions and disclose unavailable integrations." : "",
             independentAgents.used.length
               ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(independentAgents.results).slice(0, 7000)
               : "",
@@ -386,7 +442,8 @@ export async function onRequestPost({ request, env }) {
       task_tracking: task?.id ? "enabled" : "not_configured",
       multi_agent_status: independentAgents.status,
       review_status: reviewStatus,
-      agents_used: independentAgents.used
+      agents_used: independentAgents.used,
+      task_plan: taskPlan
     }, 200, origin);
   } catch (error) {
     if (task?.id) {
