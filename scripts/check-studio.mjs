@@ -21,4 +21,7 @@ for (const id of ["cfImgFile","cfImgGo","cfVidFile","cfVidPlay","cfPBuild","cfPC
 for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfImgGo","cfPBuild"]) {
   if (!source.includes('$("' + id + '")')) throw new Error("Missing handler reference for " + id);
 }
+if (!source.includes("requestedW>0&&!(requestedH>0)") || !source.includes("requestedH>0&&!(requestedW>0)")) throw new Error("Image resize must preserve aspect ratio when only one dimension is supplied.");
+if (!source.includes("w*h>40000000")) throw new Error("Image resize must guard against oversized canvas allocations.");
+if (!source.includes("does not export a trimmed MP4")) throw new Error("Video Lab must disclose that trimming export is not implemented.");
 console.log("CreatorFlow Studio structure checks passed.");
