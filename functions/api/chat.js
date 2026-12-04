@@ -389,7 +389,7 @@ export async function onRequestPost({ request, env }) {
             const decoder = new TextDecoder();
             let buffer = "";
             let fullReply = "";
-            const send = (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\\n"));
+            const send = (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
             const handleSseLine = (line) => {
               const trimmed = line.trim();
               if (!trimmed.startsWith("data:")) return;
@@ -409,7 +409,7 @@ export async function onRequestPost({ request, env }) {
                 const { value, done } = await reader.read();
                 if (done) break;
                 buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split("\\n");
+                const lines = buffer.split("\n");
                 buffer = lines.pop() || "";
                 lines.forEach(handleSseLine);
               }
