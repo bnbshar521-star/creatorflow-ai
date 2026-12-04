@@ -17,15 +17,16 @@ for (const pane of ["image", "video", "prompt", "brand"]) {
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(x => x[1]);
 const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
 if (duplicates.length) throw new Error("Duplicate Studio element IDs: " + [...new Set(duplicates)].join(", "));
-for (const id of ["cfImgFile","cfImgGo","cfVidFile","cfVidPlay","cfPBuild","cfPCopy","cfBrandSave","cfBrandExport"]) {
+for (const id of ["cfImgFile","cfImgGo","cfVidFile","cfVidPlay","cfVidExport","cfPBuild","cfPCopy","cfBrandSave","cfBrandExport"]) {
   if (!ids.includes(id)) throw new Error("Missing required Studio control: " + id);
 }
-for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfImgGo","cfPBuild"]) {
+for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfVidExport","cfImgGo","cfPBuild"]) {
   if (!source.includes('$("' + id + '")')) throw new Error("Missing handler reference for " + id);
 }
 if (!source.includes("requestedW>0&&!(requestedH>0)") || !source.includes("requestedH>0&&!(requestedW>0)")) throw new Error("Image resize must preserve aspect ratio when only one dimension is supplied.");
 if (!source.includes("w*h>40000000")) throw new Error("Image resize must guard against oversized canvas allocations.");
-if (!source.includes("تصدير MP4 مقصوص يحتاج محرك ترميز")) throw new Error("Video Lab must disclose that trimming export is not implemented.");
+if (!source.includes("MediaRecorder") || !source.includes("video/webm")) throw new Error("Video Lab must implement browser-based WebM export.");
+if (!html.includes("Export selected range (WebM)")) throw new Error("Video Lab must expose its WebM export control.");
 if (!source.includes("max-height:calc(90dvh - 125px)")) throw new Error("Studio body must remain scrollable within the mobile viewport.");
 if (!source.includes('classList.remove("sidebar-open")')) throw new Error("Opening Studio must close the mobile navigation drawer.");
 console.log("CreatorFlow Studio structure checks passed.");
