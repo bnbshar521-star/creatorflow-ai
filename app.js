@@ -570,8 +570,10 @@
   // Very small, safe markdown-ish formatter: fenced code, inline code, bold.
   function formatContent(raw) {
     const escaped = escapeHtml(raw);
-    const withBlocks = escaped.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
-    const withInline = withBlocks.replace(/`([^`]+)`/g, "<code>$1</code>");
+    const withImages = escaped.replace(/\[\[CF_IMAGE:([A-Za-z0-9+/=]{100,5000000})\]\]/g,
+      '<img src="data:image/jpeg;base64,$1" alt="CreatorFlow generated image" loading="lazy" style="display:block;max-width:100%;height:auto;border-radius:12px;margin-top:12px">');
+    const withBlocks = withImages.replace(/\x60\x60\x60([\s\S]*?)\x60\x60\x60/g, (_, code) => "<pre><code>" + code.trim() + "</code></pre>");
+    const withInline = withBlocks.replace(/\x60([^\x60]+)\x60/g, "<code>$1</code>");
     const withBold = withInline.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     // Render only explicit HTTP(S) Markdown links; all source text is escaped first.
     return withBold.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
@@ -1059,7 +1061,7 @@
       : [older.find((message) => message.role === "user"), ...older.slice(-14)].filter(Boolean);
     const lines = selected.map((message) => {
       const role = message.role === "user" ? "User" : "CreatorFlow";
-      const content = String(message.content || "").replace(/\s+/g, " ").trim();
+      const content = String(message.content || "").replace(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\]\]/g, "[Generated image artifact]").replace(/\s+/g, " ").trim();
       return content ? role + ": " + content.slice(0, 420) : "";
     }).filter(Boolean);
     const prefix = older.length > selected.length
@@ -1096,9 +1098,9 @@
       .filter((message) => message.role === "user" || message.role === "assistant")
       .map((message) => ({
         role: message.role,
-        content: Array.isArray(message.content)
+        content: String(Array.isArray(message.content)
           ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
-          : message.content
+          : message.content || "").replace(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\]\]/g, "[Generated image artifact omitted from AI context]")
       }));
 
     const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
