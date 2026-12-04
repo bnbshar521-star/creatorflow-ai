@@ -1076,8 +1076,21 @@
     for (const candidate of candidates) {
       try {
         const value = JSON.parse(candidate);
-        if (value && value.action === "generate_image" && typeof value.action_input === "string") {
+        if (!value || typeof value !== "object") continue;
+
+        // Accept CreatorFlow's native action and the common DALL·E tool envelope.
+        // Both are normalized to one safe prompt before calling our authenticated FLUX endpoint.
+        if (value.action === "generate_image" && typeof value.action_input === "string") {
           return { prompt: value.action_input.trim() };
+        }
+        if (value.action === "dalle.text2im") {
+          let input = value.action_input;
+          if (typeof input === "string") {
+            try { input = JSON.parse(input); } catch (_) { input = null; }
+          }
+          if (input && typeof input.prompt === "string") {
+            return { prompt: input.prompt.trim() };
+          }
         }
       } catch (_) {}
     }
