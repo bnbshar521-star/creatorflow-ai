@@ -24,4 +24,6 @@ for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfImgGo","cfPBuild"
 if (!source.includes("requestedW>0&&!(requestedH>0)") || !source.includes("requestedH>0&&!(requestedW>0)")) throw new Error("Image resize must preserve aspect ratio when only one dimension is supplied.");
 if (!source.includes("w*h>40000000")) throw new Error("Image resize must guard against oversized canvas allocations.");
 if (!source.includes("تصدير MP4 مقصوص يحتاج محرك ترميز")) throw new Error("Video Lab must disclose that trimming export is not implemented.");
+if (!source.includes("max-height:calc(90dvh - 125px)")) throw new Error("Studio body must remain scrollable within the mobile viewport.");
+if (!source.includes('classList.remove("sidebar-open")')) throw new Error("Opening Studio must close the mobile navigation drawer.");
 console.log("CreatorFlow Studio structure checks passed.");
