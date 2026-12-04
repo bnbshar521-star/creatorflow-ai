@@ -1070,6 +1070,61 @@
     return (prefix + lines.join("\n")).slice(0, 6500);
   }
 
+  function parseImageActionEnvelope(reply) {
+    const raw = String(reply || "").trim();
+    const candidates = [raw, raw.replace(/^\u0060\u0060\u0060(?:json)?\s*/i, "").replace(/\s*\u0060\u0060\u0060$/, "").trim()];
+    for (const candidate of candidates) {
+      try {
+        const value = JSON.parse(candidate);
+        if (value && value.action === "generate_image" && typeof value.action_input === "string") {
+          return { prompt: value.action_input.trim() };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function dispatchImageAction(reply, accessToken, onChunk) {
+    const action = parseImageActionEnvelope(reply);
+    if (!action) return reply;
+    if (!action.prompt || action.prompt.length > 1800) {
+      throw new Error(settings.lang === "ar"
+        ? "أمر إنشاء الصورة غير صالح أو يتجاوز الحد المسموح."
+        : "The image action is invalid or exceeds the prompt limit.");
+    }
+    if (onChunk) onChunk(settings.lang === "ar" ? "جارٍ إنشاء الصورة الآن..." : "Generating your image now...");
+    const response = await fetch("/api/generate-image", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
+      body: JSON.stringify({ prompt: action.prompt, steps: 4 }),
+      signal: abortController?.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || typeof data.image !== "string" || !data.image) {
+      throw new Error(data.error || (settings.lang === "ar"
+        ? "تعذّر إنشاء الصورة. حاول مرة أخرى بعد قليل."
+        : "Image generation failed. Please try again."));
+    }
+    const mime = ["image/jpeg", "image/png", "image/webp"].includes(data.mimeType) ? data.mimeType : "image/jpeg";
+    if (mime !== "image/jpeg") {
+      throw new Error(settings.lang === "ar"
+        ? "أعاد مولّد الصور صيغة غير مدعومة حالياً."
+        : "The image generator returned an unsupported image format.");
+    }
+    return (settings.lang === "ar"
+      ? "تم إنشاء الصورة بنجاح باستخدام " + String(data.model || "مولّد الصور") + "."
+      : "Image generated successfully with " + String(data.model || "the image generator") + ".")
+      + "\n\n[[CF_IMAGE:" + data.image + "]]";
+  }
+
+  function isPotentialActionJson(reply) {
+    const value = String(reply || "").trimStart();
+    return value.startsWith("{") || /^\u0060\u0060\u0060(?:json)?\b/i.test(value);
+  }
+
   async function callModel(history, researchContext = "", onChunk = null) {
     const endpoint = DEFAULT_ENDPOINT;
     abortController = new AbortController();
@@ -1139,8 +1194,9 @@
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error(data.error || "Unexpected response from CreatorFlow server.");
       }
-      if (onChunk) onChunk(data.reply.trim());
-      return data.reply.trim();
+      const finalReply = await dispatchImageAction(data.reply.trim(), sessionData.session.access_token, onChunk);
+      if (onChunk) onChunk(finalReply);
+      return finalReply;
     }
 
     if (!res.body) throw new Error("Streaming is not supported by this connection.");
@@ -1156,7 +1212,8 @@
       try { event = JSON.parse(value); } catch { return; }
       if (event.type === "delta" && typeof event.text === "string") {
         completeReply += event.text;
-        if (onChunk) onChunk(completeReply);
+        // Keep raw action envelopes out of the chat UI; they are executed after the model finishes.
+        if (onChunk && !isPotentialActionJson(completeReply)) onChunk(completeReply);
       } else if (event.type === "error") {
         streamError = String(event.error || "The response stream failed.");
       }
@@ -1177,7 +1234,9 @@
     }
     if (streamError) throw new Error(streamError);
     if (!completeReply.trim()) throw new Error("CreatorFlow returned an empty streamed response.");
-    return completeReply.trim();
+    const finalReply = await dispatchImageAction(completeReply.trim(), sessionData.session.access_token, onChunk);
+    if (onChunk) onChunk(finalReply);
+    return finalReply;
   }
 
   function stopGeneration() {
