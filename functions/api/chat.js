@@ -144,6 +144,22 @@ function isSimpleAcknowledgement(message) {
   return /^(hi|hello|hey|مرحبا|مرحباً|اهلا|أهلا|أهلًا|السلام عليكم|شكرا|شكراً|تمام|اوكي|أوكي|ok|okay|thanks|thank you)[.!؟?\s]*$/i.test(String(message || "").trim());
 }
 
+
+function extractImageGenerationPrompt(message) {
+  const value = String(message || "").trim();
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && parsed.action === "generate_image" && typeof parsed.action_input === "string") {
+      const prompt = parsed.action_input.trim();
+      return prompt && prompt.length <= 1800 ? prompt : null;
+    }
+  } catch {}
+  const intent = /(?:\b(?:generate|create|draw|make|render|design)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|illustration|artwork)\b|\b(?:image|picture)\s+generation\b|(?:أنشئ|انشئ|اعمل|اصنع|ارسم|صمّم|صمم|ولّد|ولد)\s*(?:لي|لنا)?\s*(?:صورة|رسم|لوحة)|(?:توليد|إنشاء|انشاء)\s*(?:صورة|صور)|بدي\s+(?:صورة|ترسم|تصميم\s+صورة))/i.test(value);
+  if (!intent) return null;
+  return value.slice(0, 1800);
+}
+
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   const allowedOrigin = origin === ALLOWED_ORIGIN ||
@@ -209,7 +225,8 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
   }
 
-  const fastConversationalTurn = body?.stream === true && !String(body?.researchContext || "").trim() &&
+  const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
+  const fastConversationalTurn = body?.stream === true && !imagePrompt && !String(body?.researchContext || "").trim() &&
     !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
   let task = null;
@@ -337,7 +354,58 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
-    const modelMessages = [
+    // Execute supported creative actions on the server instead of exposing planner JSON to the user.
+  if (imagePrompt) {
+    try {
+      const imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+        prompt: imagePrompt,
+        steps: 4
+      });
+      if (!imageResult?.image || typeof imageResult.image !== "string") {
+        throw new Error("The image model returned no image.");
+      }
+      const imageReply = "تم إنشاء الصورة بنجاح باستخدام FLUX.1 schnell.\n\n[[CF_IMAGE:" + imageResult.image + "]]";
+      if (task?.id) {
+        await callTaskRpc(env, "transition_agent_task", {
+          p_task_id: task.id,
+          p_expected_status: "running",
+          p_new_status: "completed",
+          p_result: { model: "@cf/black-forest-labs/flux-1-schnell", routed_to: "image_generator", output: "image", agents_used: independentAgents.used },
+          p_error_message: null
+        });
+      }
+      return json({
+        reply: imageReply,
+        model: "@cf/black-forest-labs/flux-1-schnell",
+        role: "tool_executor",
+        routed_to: "image_generator",
+        tool_execution: { action: "generate_image", status: "completed", model: "FLUX.1 schnell" },
+        task_id: task?.id || null,
+        task_tracking: task?.id ? "enabled" : "not_configured",
+        agents_used: independentAgents.used
+      }, 200, origin);
+    } catch (error) {
+      if (task?.id) {
+        try {
+          await callTaskRpc(env, "transition_agent_task", {
+            p_task_id: task.id,
+            p_expected_status: "running",
+            p_new_status: "failed",
+            p_result: null,
+            p_error_message: "Image generation failed"
+          });
+        } catch {}
+      }
+      console.error("CreatorFlow image action failed:", error);
+      return json({
+        error: "تعذّر توليد الصورة حالياً. جرّب مرة ثانية بعد قليل.",
+        code: "IMAGE_GENERATION_FAILED",
+        routed_to: "image_generator"
+      }, 502, origin);
+    }
+  }
+
+  const modelMessages = [
         {
           role: "system",
           content: [
