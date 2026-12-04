@@ -1,0 +1,24 @@
+import { readFileSync } from "node:fs";
+
+const source = readFileSync("creatorflow-tools.js", "utf8");
+const match = source.match(/d\.innerHTML='([\s\S]*?)';\ndocument\.body/);
+if (!match) throw new Error("Could not locate Studio dialog markup.");
+const html = match[1];
+const opens = (html.match(/<section\b/g) || []).length;
+const closes = (html.match(/<\/section>/g) || []).length;
+if (opens !== closes) throw new Error("Unbalanced Studio sections: " + opens + " opening, " + closes + " closing.");
+
+const panes = [...html.matchAll(/data-pane="([^"]+)"/g)].map(x => x[1]);
+for (const pane of ["image", "video", "prompt", "brand"]) {
+  if (panes.filter(x => x === pane).length !== 1) throw new Error("Expected exactly one " + pane + " pane.");
+}
+const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(x => x[1]);
+const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
+if (duplicates.length) throw new Error("Duplicate Studio element IDs: " + [...new Set(duplicates)].join(", "));
+for (const id of ["cfImgFile","cfImgGo","cfVidFile","cfVidPlay","cfPBuild","cfPCopy","cfBrandSave","cfBrandExport"]) {
+  if (!ids.includes(id)) throw new Error("Missing required Studio control: " + id);
+}
+for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfImgGo","cfPBuild"]) {
+  if (!source.includes('$("#' + id + '")')) throw new Error("Missing handler reference for " + id);
+}
+console.log("CreatorFlow Studio structure checks passed.");
