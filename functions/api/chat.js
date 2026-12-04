@@ -240,10 +240,13 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  const fastConversationalTurn = body?.stream === true && !String(body?.researchContext || "").trim() &&
+    !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
+
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
   const hasIndependentAgentBindings = env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
-  if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage)) {
+  if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage) && !fastConversationalTurn) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const actorName = `${verifiedUser.id}:${conversationId}`;
@@ -327,16 +330,18 @@ export async function onRequestPost({ request, env }) {
       } catch { taskPlan.status = "unavailable"; }
     }
   } else if (hasIndependentAgentBindings) {
-    independentAgents.status = "skipped_simple_message";
+    independentAgents.status = fastConversationalTurn ? "skipped_fast_conversation" : "skipped_simple_message";
   }
 
   try {
-    const result = await env.AI.run(MODEL, {
-      messages: [
+    const modelMessages = [
         {
           role: "system",
           content: [
             "You are CreatorFlow AI, the central orchestrator for a creative workspace.",
+            "Sound natural, perceptive, warm, and confident, like an exceptionally capable collaborator. Never claim to be human or conceal that you are AI if asked.",
+            "For greetings and simple questions, answer briefly and naturally. Avoid canned openings, repetitive summaries, excessive headings, and unnecessary follow-up questions.",
+            "Notice the user's real goal and context. Take initiative when the next step is clear, but do not overwhelm the user with unsolicited plans.",
             "Understand the user's request, respect the conversation history, and produce a useful deliverable.",
             typeof body?.conversationSummary === "string" && body.conversationSummary.trim()
               ? "EARLIER CONVERSATION MEMORY (selected excerpts; the latest messages follow separately):\n" + body.conversationSummary.slice(0, 6500)
@@ -357,7 +362,96 @@ export async function onRequestPost({ request, env }) {
           ].join("\n\n")
         },
         ...safeMessages
-      ],
+      ];
+
+    if (fastConversationalTurn) {
+      const modelStream = await env.AI.run(MODEL, {
+        messages: modelMessages,
+        temperature: 0.45,
+        max_tokens: 1200,
+        chat_template_kwargs: { enable_thinking: false },
+        stream: true
+      });
+      if (!modelStream || typeof modelStream.getReader !== "function") {
+        throw new Error("Workers AI did not return a readable response stream.");
+      }
+      const streamHeaders = {
+        ...corsHeaders(origin),
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no"
+      };
+      const encoder = new TextEncoder();
+      const streamBody = new ReadableStream({
+        start(controller) {
+          (async () => {
+            const reader = modelStream.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let fullReply = "";
+            const send = (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\\n"));
+            const handleSseLine = (line) => {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) return;
+              const payload = trimmed.slice(5).trim();
+              if (!payload || payload === "[DONE]") return;
+              let parsed;
+              try { parsed = JSON.parse(payload); } catch { return; }
+              const delta = parsed?.choices?.[0]?.delta?.content ??
+                parsed?.choices?.[0]?.message?.content ?? parsed?.response ?? "";
+              if (typeof delta === "string" && delta) {
+                fullReply += delta;
+                send({ type: "delta", text: delta });
+              }
+            };
+            try {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split("\\n");
+                buffer = lines.pop() || "";
+                lines.forEach(handleSseLine);
+              }
+              buffer += decoder.decode();
+              if (buffer.trim()) handleSseLine(buffer);
+              if (!fullReply.trim()) throw new Error("Workers AI returned an empty stream.");
+              if (task?.id) {
+                await callTaskRpc(env, "transition_agent_task", {
+                  p_task_id: task.id,
+                  p_expected_status: "running",
+                  p_new_status: "completed",
+                  p_result: { model: MODEL, routed_to: selectedAgent, output_chars: fullReply.trim().length, agents_used: independentAgents.used, streamed: true },
+                  p_error_message: null
+                });
+              }
+              send({ type: "done", model: MODEL, routed_to: selectedAgent, streamed: true });
+              controller.close();
+            } catch (streamError) {
+              if (task?.id) {
+                try {
+                  await callTaskRpc(env, "transition_agent_task", {
+                    p_task_id: task.id,
+                    p_expected_status: "running",
+                    p_new_status: "failed",
+                    p_result: null,
+                    p_error_message: "AI streaming request failed"
+                  });
+                } catch {}
+              }
+              send({ type: "error", error: "Workers AI could not complete this response. Please try again." });
+              controller.close();
+            } finally {
+              try { reader.releaseLock(); } catch {}
+            }
+          })();
+        }
+      });
+      return new Response(streamBody, { status: 200, headers: streamHeaders });
+    }
+
+    const result = await env.AI.run(MODEL, {
+      messages: modelMessages,
       temperature: 0.25,
       max_tokens: 1600,
       chat_template_kwargs: { enable_thinking: false }
