@@ -277,7 +277,7 @@
       const { error } = await supabaseClient.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: "https://creatorflow-ai-at6.pages.dev/",
+          redirectTo: window.location.href.split("#")[0],
           queryParams: { prompt: "select_account" }
         }
       });
@@ -671,12 +671,12 @@
         const utterance = new SpeechSynthesisUtterance(plainText);
         const isArabic = /[\\u0600-\\u06FF]/.test(plainText);
         const voices = window.speechSynthesis.getVoices();
-        const languageVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(isArabic ? "ar" : "en"));
-        const preferredVoice = languageVoices.find((voice) => /male|masculine/i.test(voice.name)) || languageVoices[0];
+        const languageVoices = voices.filter((voice) => String(voice.lang || "").toLowerCase().startsWith(isArabic ? "ar" : "en"));
+        const preferredVoice = languageVoices.find((voice) => /male|masculine|natural|neural/i.test(voice.name)) || languageVoices[0];
         if (preferredVoice) utterance.voice = preferredVoice;
-        utterance.lang = isArabic ? "ar" : "en";
-        utterance.rate = 0.9;
-        utterance.pitch = 0.72;
+        utterance.lang = isArabic ? "ar" : "en-US";
+        utterance.rate = 0.88;
+        utterance.pitch = 0.68;
         utterance.volume = 1;
         button.classList.add("is-speaking");
         utterance.onend = utterance.onerror = () => button.classList.remove("is-speaking");
@@ -1320,21 +1320,29 @@
   // ---------- Init ----------
 
   async function init() {
-    if (!window.supabase?.createClient) {
-      showCloudStatus("Supabase client could not load. Refresh the page.");
-      el("authMessage").textContent = "Authentication service failed to load. Please refresh.";
-      return;
+    const authMessage = el("authMessage");
+    try {
+      if (!window.supabase?.createClient) {
+        showCloudStatus("Supabase client could not load. Refresh the page.");
+        if (authMessage) authMessage.textContent = "تعذر تحميل خدمة تسجيل الدخول. تحقق من الاتصال ثم حدّث الصفحة.";
+        return;
+      }
+      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+      });
+      wireAuthEvents();
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (error) throw error;
+      await handleAuthSession(data.session);
+    } catch (error) {
+      console.error("CreatorFlow authentication initialization failed:", error);
+      if (authMessage) authMessage.textContent = error?.message || "تعذر تجهيز تسجيل الدخول. حدّث الصفحة وحاول مجدداً.";
+      const button = el("googleSignInBtn");
+      if (button) {
+        button.disabled = false;
+        button.classList.remove("is-loading");
+      }
     }
-    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
-    });
-    wireAuthEvents();
-    const { data, error } = await supabaseClient.auth.getSession();
-    if (error) {
-      el("authMessage").textContent = error.message;
-      return;
-    }
-    await handleAuthSession(data.session);
   }
 
   // Delegate the sign-in click at document capture phase.
@@ -1346,5 +1354,10 @@
     startGoogleSignIn();
   }, true);
 
-  document.addEventListener("DOMContentLoaded", init);
+  // Start reliably whether this script loads before or after DOMContentLoaded.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
 })();
