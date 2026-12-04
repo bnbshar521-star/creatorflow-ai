@@ -46,73 +46,111 @@ export async function onRequestPost({ request, env }) {
   const googleUser = user?.app_metadata?.provider === "google" ||
     (Array.isArray(user?.identities) && user.identities.some(x => x.provider === "google"));
   if (!user?.id || !googleUser) return reply({ error: "A Google account is required.", code: "GOOGLE_ONLY" }, 403, origin);
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return reply({ error: "Cloudflare Workers AI is not connected to this deployment.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
-  }
-
   let body;
   try { body = await request.json(); } catch { return reply({ error: "Invalid JSON request." }, 400, origin); }
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > 1800) return reply({ error: "Enter an image prompt (1–1800 characters)." }, 400, origin);
   const steps = Math.max(4, Math.min(8, Number.isInteger(body?.steps) ? body.steps : 4));
 
-  // Primary provider: Cloudflare FLUX. Only fall back on provider failure.
-  try {
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps });
-    if (result?.image && typeof result.image === "string") {
-      return reply({ image: result.image, mimeType: "image/jpeg", model: "FLUX.1 schnell", provider: "cloudflare", usage: result.usage || null }, 200, origin);
+  const failures = [];
+  const asBase64 = bytes => {
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
     }
-    throw new Error("Cloudflare image model returned no image.");
-  } catch (primaryError) {
-    console.error("CreatorFlow FLUX generation failed; checking Gemini fallback:", primaryError);
+    return btoa(binary);
+  };
+
+  // Provider 1: Cloudflare Workers AI.
+  if (env.AI && typeof env.AI.run === "function") {
+    try {
+      const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps });
+      if (result?.image && typeof result.image === "string") {
+        return reply({ image: result.image, mimeType: "image/jpeg", model: "FLUX.1 schnell", provider: "cloudflare", usage: result.usage || null }, 200, origin);
+      }
+      throw new Error("No image returned");
+    } catch (e) {
+      console.error("Cloudflare image provider failed:", e);
+      failures.push("cloudflare");
+    }
   }
 
-  // Secondary provider: Google Gemini image generation. The key is a server-side
-  // Cloudflare secret (GEMINI_API_KEY), never exposed to the browser.
-  if (typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.length > 10) {
+  // Provider 2: Google Gemini image generation via the documented generateContent API.
+  if (env.GEMINI_API_KEY) {
     try {
-      const geminiResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": env.GEMINI_API_KEY
-        },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
         body: JSON.stringify({
-          model: "gemini-3.1-flash-image",
-          input: [{ type: "text", text: prompt }]
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
         })
       });
-      const geminiData = await geminiResponse.json().catch(() => ({}));
-      if (!geminiResponse.ok) {
-        console.error("Gemini fallback failed:", geminiResponse.status, geminiData);
-        return reply({ error: "The primary image service is unavailable and Gemini fallback returned an error.", code: "IMAGE_PROVIDERS_UNAVAILABLE" }, 502, origin);
-      }
-      let image = geminiData?.output_image?.data || "";
-      let mimeType = geminiData?.output_image?.mime_type || "image/png";
-      if (!image && Array.isArray(geminiData?.steps)) {
-        for (const step of geminiData.steps) {
-          for (const item of (step?.content || [])) {
-            if (item?.type === "image" && typeof item.data === "string") {
-              image = item.data;
-              mimeType = item.mime_type || "image/png";
-              break;
-            }
-          }
-          if (image) break;
-        }
-      }
-      if (!image) {
-        return reply({ error: "Gemini completed without returning an image.", code: "GEMINI_NO_IMAGE" }, 502, origin);
-      }
-      return reply({ image, mimeType, model: "Gemini 3.1 Flash Image", provider: "google", usage: geminiData.usage || null }, 200, origin);
-    } catch (error) {
-      console.error("CreatorFlow Gemini fallback failed:", error);
-      return reply({ error: "Both image providers are currently unavailable. Please try again later.", code: "IMAGE_PROVIDERS_UNAVAILABLE" }, 502, origin);
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error("Gemini HTTP " + r.status);
+      const parts = data?.candidates?.flatMap(c => c?.content?.parts || []) || [];
+      const generated = parts.find(p => p?.inlineData?.data || p?.inline_data?.data);
+      const image = generated?.inlineData?.data || generated?.inline_data?.data;
+      const mimeType = generated?.inlineData?.mimeType || generated?.inline_data?.mime_type || "image/png";
+      if (!image) throw new Error("Gemini returned no image");
+      return reply({ image, mimeType, model: "Gemini 3.1 Flash Image", provider: "google" }, 200, origin);
+    } catch (e) {
+      console.error("Gemini image provider failed:", e);
+      failures.push("google");
     }
   }
 
+  // Provider 3: fal.ai hosted FLUX endpoint.
+  if (env.FAL_KEY) {
+    try {
+      const r = await fetch("https://fal.run/fal-ai/flux/schnell", {
+        method: "POST",
+        headers: { "Authorization": "Key " + env.FAL_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, image_size: "landscape_4_3", num_inference_steps: steps, num_images: 1 })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error("fal HTTP " + r.status);
+      const url = data?.images?.[0]?.url;
+      if (!url) throw new Error("fal returned no image URL");
+      const imageResponse = await fetch(url);
+      if (!imageResponse.ok) throw new Error("Could not retrieve fal image");
+      const bytes = new Uint8Array(await imageResponse.arrayBuffer());
+      return reply({ image: asBase64(bytes), mimeType: imageResponse.headers.get("content-type") || "image/jpeg", model: "FLUX Schnell via fal", provider: "fal" }, 200, origin);
+    } catch (e) {
+      console.error("fal image provider failed:", e);
+      failures.push("fal");
+    }
+  }
+
+  // Provider 4: Stability AI Core.
+  if (env.STABILITY_API_KEY) {
+    try {
+      const form = new FormData();
+      form.set("prompt", prompt);
+      form.set("output_format", "png");
+      const r = await fetch("https://api.stability.ai/v2beta/stable-image/generate/core", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + env.STABILITY_API_KEY, "Accept": "image/*" },
+        body: form
+      });
+      if (!r.ok) throw new Error("Stability HTTP " + r.status);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      return reply({ image: asBase64(bytes), mimeType: r.headers.get("content-type") || "image/png", model: "Stable Image Core", provider: "stability" }, 200, origin);
+    } catch (e) {
+      console.error("Stability image provider failed:", e);
+      failures.push("stability");
+    }
+  }
+
+  const configured = ["cloudflare", "google", "fal", "stability"].filter(p =>
+    p === "cloudflare" ? !!env.AI : p === "google" ? !!env.GEMINI_API_KEY : p === "fal" ? !!env.FAL_KEY : !!env.STABILITY_API_KEY
+  );
   return reply({
-    error: "The primary image service is unavailable. Configure the GEMINI_API_KEY Cloudflare secret to enable automatic fallback.",
-    code: "GEMINI_FALLBACK_NOT_CONFIGURED"
-  }, 503, origin);
+    error: configured.length
+      ? "All configured image providers failed. Please try again later."
+      : "No image provider is configured. Connect at least one provider secret in Cloudflare Pages.",
+    code: configured.length ? "IMAGE_PROVIDERS_UNAVAILABLE" : "NO_IMAGE_PROVIDER_CONFIGURED",
+    attemptedProviders: failures
+  }, configured.length ? 502 : 503, origin);
 }
