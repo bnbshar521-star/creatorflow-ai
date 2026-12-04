@@ -1549,3 +1549,16 @@ html[dir="rtl"] .auth-card{direction:rtl}
 .msg-actions button.speak-action.is-speaking svg{
   filter:drop-shadow(0 0 5px rgba(100,160,255,.45));
 }
+
+
+/* Generated image viewing and download controls */
+.cf-generated-image{cursor:zoom-in;display:block;max-width:100%;height:auto;border-radius:12px;margin-top:12px}
+.cf-generated-image:focus{outline:2px solid var(--ai-accent);outline-offset:3px}
+.cf-image-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:9px}
+.cf-image-actions button,.cf-image-actions a,.cf-image-download{display:inline-flex;align-items:center;justify-content:center;padding:9px 13px;border:1px solid #35547b;border-radius:9px;background:#142a46;color:#eaf3ff;text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
+.cf-image-actions button:hover,.cf-image-actions a:hover,.cf-image-download:hover{background:#1c3c64}
+.cf-image-viewer{display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);padding:12px;align-items:center;justify-content:center;flex-direction:column;gap:12px}
+.cf-image-viewer.is-open{display:flex}
+.cf-image-viewer-toolbar{width:min(1100px,100%);display:flex;justify-content:flex-end;gap:10px}
+.cf-image-close{width:42px;height:42px;border:1px solid #53647a;border-radius:50%;background:#17263a;color:#fff;font-size:27px;line-height:1;cursor:pointer}
+.cf-image-full{display:block;max-width:min(1100px,100%);max-height:calc(100dvh - 90px);object-fit:contain;border-radius:8px}
