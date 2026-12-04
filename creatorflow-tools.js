@@ -24,7 +24,7 @@ const brandDefaults={name:"",tagline:"",voice:"",primary:"#7c5cff",secondary:"#1
 function loadBrandKit(){let data={};try{data=JSON.parse(localStorage.getItem("creatorflow.brand-kit.v1")||"{}")}catch{};Object.entries(brandFields).forEach(([key,id])=>{$(id).value=typeof data[key]==="string"?data[key]:brandDefaults[key]})}
 function readBrandKit(){return Object.fromEntries(Object.entries(brandFields).map(([key,id])=>[key,$(id).value.trim()]))}
 $("cfBrandSave").addEventListener("click",()=>{try{localStorage.setItem("creatorflow.brand-kit.v1",JSON.stringify(readBrandKit()));$("cfBrandStatus").textContent="Brand kit saved on this device."}catch{$("cfBrandStatus").textContent="Could not save. Check browser storage."}});
-$("cfBrandExport").addEventListener("click",async()=>{const b=readBrandKit(),css=":root {\n  --brand-primary: "+b.primary+";\n  --brand-secondary: "+b.secondary+";\n  --brand-accent: "+b.accent+";\\n}";try{await navigator.clipboard.writeText(css);$("cfBrandStatus").textContent="CSS color tokens copied."}catch{$("cfBrandStatus").textContent=css}});
+$("cfBrandExport").addEventListener("click",async()=>{const b=readBrandKit(),css=":root {\n  --brand-primary: "+b.primary+";\n  --brand-secondary: "+b.secondary+";\n  --brand-accent: "+b.accent+";\n}";try{await navigator.clipboard.writeText(css);$("cfBrandStatus").textContent="CSS color tokens copied."}catch{$("cfBrandStatus").textContent=css}});
 loadBrandKit();
 
 document.addEventListener("click",e=>{const t=e.target.closest("#toolsNavBtn");if(!t)return;e.preventDefault();e.stopImmediatePropagation();if(d.showModal)d.showModal();else d.setAttribute("open","")},true);
