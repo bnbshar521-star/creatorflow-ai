@@ -1423,6 +1423,11 @@
       supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
         auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
       });
+      // Expose only a short-lived session-token accessor for authenticated Studio API calls.
+      window.creatorFlowGetAccessToken = async () => {
+        const { data } = await supabaseClient.auth.getSession();
+        return data?.session?.access_token || null;
+      };
       wireAuthEvents();
       const { data, error } = await supabaseClient.auth.getSession();
       if (error) throw error;
