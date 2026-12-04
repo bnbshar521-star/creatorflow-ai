@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: 22
       - name: Check JavaScript syntax
-        run: node scripts/check-js.mjs index.html app.js netlify/functions/chat.mjs netlify/functions/research.mjs
+        run: node scripts/check-js.mjs index.html app.js creatorflow-tools.js netlify/functions/chat.mjs netlify/functions/research.mjs
