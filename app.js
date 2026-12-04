@@ -1177,7 +1177,7 @@
         "Content-Type": "application/json",
         "Authorization": "Bearer " + accessToken
       },
-      body: JSON.stringify({ prompt: action.prompt, steps: 4 }),
+      body: JSON.stringify({ prompt: action.prompt, steps: 8 }),
       signal: abortController?.signal
     });
     const data = await response.json().catch(() => ({}));
