@@ -960,8 +960,17 @@
     if (index < 0) return;
     const bubble = messagesEl.querySelector(`.msg[data-index="${index}"] .bubble`);
     if (bubble) {
+      // Measure the reader position BEFORE changing the bubble height. Browser scroll
+      // anchoring can otherwise move the viewport while streamed text is appended.
+      const previousScrollTop = chatScrollEl.scrollTop;
+      const distanceBeforeUpdate = chatScrollEl.scrollHeight - previousScrollTop - chatScrollEl.clientHeight;
+      const shouldFollow = distanceBeforeUpdate <= 140;
       bubble.innerHTML = formatContent(message.content);
-      scrollToBottom();
+      if (shouldFollow) {
+        chatScrollEl.scrollTop = chatScrollEl.scrollHeight;
+      } else {
+        chatScrollEl.scrollTop = previousScrollTop;
+      }
     }
   }
 
