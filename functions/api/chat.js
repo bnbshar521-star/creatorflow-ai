@@ -209,8 +209,14 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
   }
 
+  const fastConversationalTurn = body?.stream === true && !String(body?.researchContext || "").trim() &&
+    !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
+
   let task = null;
-  if (env.SUPABASE_SERVICE_ROLE_KEY) {
+  // Keep ordinary chat on the fast path: task bookkeeping adds two sequential
+  // database round trips before the model can begin streaming. Complex tasks
+  // retain full task tracking.
+  if (env.SUPABASE_SERVICE_ROLE_KEY && !fastConversationalTurn) {
     try {
       const idempotencyKey = typeof body?.idempotencyKey === "string" ? body.idempotencyKey : "";
       if (!/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) {
@@ -239,9 +245,6 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "Task tracking is unavailable. The AI request was not started.", code: "TASK_TRACKING_UNAVAILABLE" }, 503, origin);
     }
   }
-
-  const fastConversationalTurn = body?.stream === true && !String(body?.researchContext || "").trim() &&
-    !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
