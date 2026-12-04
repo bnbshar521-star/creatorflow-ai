@@ -1053,6 +1053,7 @@
   let voiceBaseText = "";
   let voiceFinalText = "";
   let voiceInterimText = "";
+  let voiceRecognitionError = "";
 
   function setVoiceRecordingState(listening) {
     const button = el("voiceInputBtn");
@@ -1076,8 +1077,8 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       alert(settings.lang === "ar"
-        ? "الإملاء الصوتي غير مدعوم في هذا المتصفح. جرّب Chrome المحدّث."
-        : "Voice typing is not supported in this browser. Try an updated version of Chrome.");
+        ? "الإملاء الصوتي غير مدعوم في هذا المتصفح. افتح الموقع في Google Chrome المحدّث."
+        : "Voice typing is not supported in this browser. Open the site in updated Google Chrome.");
       return;
     }
     if (speechRecognition) {
@@ -1086,12 +1087,15 @@
     }
     try {
       speechRecognition = new SpeechRecognition();
-      speechRecognition.lang = settings.lang === "ar" ? "ar" : "en-US";
+      const deviceLanguage = String(navigator.language || "").toLowerCase();
+      const voiceLanguage = settings.lang === "ar" || deviceLanguage.startsWith("ar") ? "ar" : "en-US";
+      speechRecognition.lang = voiceLanguage;
       speechRecognition.continuous = true;
       speechRecognition.interimResults = true;
       voiceBaseText = promptInput.value.trim();
       voiceFinalText = "";
       voiceInterimText = "";
+      voiceRecognitionError = "";
       speechRecognition.onresult = (event) => {
         voiceInterimText = "";
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -1099,13 +1103,11 @@
           if (event.results[i].isFinal) voiceFinalText += transcript;
           else voiceInterimText += transcript;
         }
+        const label = el("voiceRecordingLabel");
+        if (label) label.textContent = settings.lang === "ar" ? "تم التقاط الكلام، أكمل أو اضغط ✓" : "Speech detected — continue or press ✓";
       };
       speechRecognition.onerror = (event) => {
-        if (event.error !== "no-speech" && event.error !== "aborted") {
-          alert(settings.lang === "ar"
-            ? "تعذّر التعرّف على الصوت. تحقق من إذن الميكروفون والاتصال."
-            : "Speech recognition failed. Check microphone permission and connection.");
-        }
+        voiceRecognitionError = event.error || "unknown";
       };
       speechRecognition.onend = () => {
         speechRecognition = null;
@@ -1114,13 +1116,21 @@
         autoResize();
         setVoiceRecordingState(false);
         promptInput.focus();
+        if (!transcript && !voiceBaseText) {
+          const message = voiceRecognitionError === "not-allowed" || voiceRecognitionError === "service-not-allowed"
+            ? (settings.lang === "ar" ? "المتصفح منع استخدام الميكروفون أو خدمة التعرّف على الكلام. اسمح بإذن الميكروفون وافتح الموقع في Chrome." : "Microphone or speech recognition permission was denied. Allow microphone access and open the site in Chrome.")
+            : voiceRecognitionError === "network"
+              ? (settings.lang === "ar" ? "خدمة تحويل الكلام إلى نص تحتاج اتصال إنترنت. تحقق من الاتصال ثم حاول مجدداً." : "Speech recognition needs an internet connection. Check your connection and try again.")
+              : (settings.lang === "ar" ? "لم يتم التقاط أي كلام. تأكد من اختيار العربية، وتحدث بعد بدء التسجيل، ثم حاول مجدداً." : "No speech was captured. Check the selected language, speak after recording starts, and try again.");
+          alert(message);
+        }
       };
       speechRecognition.start();
       setVoiceRecordingState(true);
     } catch (error) {
       speechRecognition = null;
       setVoiceRecordingState(false);
-      alert(settings.lang === "ar" ? "تعذّر تشغيل الميكروفون." : "Could not start the microphone.");
+      alert(settings.lang === "ar" ? "تعذّر تشغيل الميكروفون. تحقق من إذن الموقع." : "Could not start the microphone. Check site permissions.");
     }
   }
 
