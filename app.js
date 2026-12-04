@@ -580,6 +580,57 @@
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
 
+  function openGeneratedImage(src) {
+    let viewer = document.getElementById("cfImageViewer");
+    if (!viewer) {
+      viewer = document.createElement("div");
+      viewer.id = "cfImageViewer";
+      viewer.className = "cf-image-viewer";
+      viewer.innerHTML = '<div class="cf-image-viewer-toolbar"><a class="cf-image-download" download="creatorflow-image.jpg" href="#">تنزيل الصورة</a><button type="button" class="cf-image-close" aria-label="Close image">×</button></div><img class="cf-image-full" alt="Generated image preview">';
+      document.body.appendChild(viewer);
+      viewer.addEventListener("click", (event) => {
+        if (event.target === viewer || event.target.closest(".cf-image-close")) viewer.classList.remove("is-open");
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") viewer.classList.remove("is-open");
+      });
+    }
+    viewer.querySelector(".cf-image-full").src = src;
+    const download = viewer.querySelector(".cf-image-download");
+    download.href = src;
+    viewer.classList.add("is-open");
+  }
+
+  function enhanceGeneratedImages(bubble) {
+    bubble.querySelectorAll('img[alt="CreatorFlow generated image"]').forEach((image) => {
+      if (image.dataset.cfEnhanced) return;
+      image.dataset.cfEnhanced = "true";
+      image.classList.add("cf-generated-image");
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.setAttribute("aria-label", "Open generated image");
+      image.addEventListener("click", () => openGeneratedImage(image.src));
+      image.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openGeneratedImage(image.src);
+        }
+      });
+      const actions = document.createElement("div");
+      actions.className = "cf-image-actions";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "فتح الصورة";
+      open.addEventListener("click", () => openGeneratedImage(image.src));
+      const download = document.createElement("a");
+      download.href = image.src;
+      download.download = "creatorflow-image.jpg";
+      download.textContent = "تنزيل الصورة";
+      actions.append(open, download);
+      image.insertAdjacentElement("afterend", actions);
+    });
+  }
+
   function renderMessages() {
     const conv = getActive();
     messagesEl.innerHTML = "";
@@ -607,6 +658,7 @@
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (message.error ? " error" : "");
     bubble.innerHTML = formatContent(message.content);
+    enhanceGeneratedImages(bubble);
 
     col.appendChild(bubble);
     if (message.role === "user" && Array.isArray(message.imageData) && message.imageData.length) {
