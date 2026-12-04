@@ -309,35 +309,54 @@
     }
     if (workspaceUserId === user.id && cloudReady) return;
     if (workspaceInitPromise && workspaceUserId === user.id) return workspaceInitPromise;
+
     workspaceUserId = user.id;
     authUser = user;
+
+    // Reveal the authenticated app immediately. Workspace sync must never trap
+    // a successfully authenticated user on the sign-in screen.
+    authScreen?.classList.add("hidden");
+    appEl?.classList.remove("hidden");
+
     workspaceInitPromise = (async () => {
-      setUserStorageScope(user.id);
-      loadState();
+      try {
+        setUserStorageScope(user.id);
+        loadState();
+      } catch (error) {
+        console.error("CreatorFlow local workspace initialization failed:", error);
+        showCloudStatus("تعذر تحميل التخزين المحلي؛ يمكنك متابعة استخدام التطبيق.");
+      }
+
       try {
         await hydrateCloudWorkspace();
       } catch (error) {
         console.error("CreatorFlow could not load cloud workspace:", error);
         showCloudStatus(settings.lang === "ar" ? "تعذر الاتصال بالسحابة. بياناتك المحلية باقية، تحقق من الاتصال." : "Cloud connection failed. Your local data is still here; check your connection.");
       }
+
       cloudReady = true;
-      updateAccountMenu(user);
-      authScreen?.classList.add("hidden");
-      appEl?.classList.remove("hidden");
-      applyI18n();
-      applyTheme();
-      populateModels();
-      populateAgents();
-      populateProjects();
-      if (conversations.length) activeId = (conversations.find((c) => selectedProjectId === "all" || c.projectId === selectedProjectId) || {}).id || null;
-      renderChatList();
-      renderMessages();
-      if (!uiInitialized) {
-        wireEvents();
-        uiInitialized = true;
+      try {
+        updateAccountMenu(user);
+        applyI18n();
+        applyTheme();
+        populateModels();
+        populateAgents();
+        populateProjects();
+        if (conversations.length) activeId = (conversations.find((c) => selectedProjectId === "all" || c.projectId === selectedProjectId) || {}).id || null;
+        renderChatList();
+        renderMessages();
+        if (!uiInitialized) {
+          wireEvents();
+          uiInitialized = true;
+        }
+      } catch (error) {
+        console.error("CreatorFlow app initialization failed after sign-in:", error);
+        showCloudStatus("تم تسجيل الدخول، لكن تعذر تجهيز بعض عناصر الواجهة. حدّث الصفحة.");
       }
     })();
-    try { await workspaceInitPromise; } finally { workspaceInitPromise = null; }
+
+    try { await workspaceInitPromise; }
+    finally { workspaceInitPromise = null; }
   }
 
   function updateAccountMenu(user) {
