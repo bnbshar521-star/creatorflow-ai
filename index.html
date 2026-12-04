@@ -195,43 +195,7 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
-<script id="creatorflow-google-fallback">
-(() => {
-  document.addEventListener("click", async (event) => {
-    const button = event.target && event.target.closest ? event.target.closest("#googleSignInBtn") : null;
-    if (!button) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const message = document.getElementById("authMessage");
-    if (message) message.textContent = "";
-    if (!window.supabase || !window.supabase.createClient) {
-      if (message) message.textContent = "تعذر تحميل تسجيل الدخول. حدّث الصفحة وحاول مجدداً.";
-      return;
-    }
-    button.disabled = true;
-    button.classList.add("is-loading");
-    try {
-      const client = window.supabase.createClient(
-        "https://rkapweycieakywvnhwsw.supabase.co",
-        "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT",
-        { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } }
-      );
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: window.location.origin + window.location.pathname,
-          queryParams: { prompt: "select_account" }
-        }
-      });
-      if (error) throw error;
-    } catch (error) {
-      if (message) message.textContent = error && error.message ? error.message : "تعذر بدء تسجيل الدخول.";
-      button.disabled = false;
-      button.classList.remove("is-loading");
-    }
-  }, true);
-})();
-</script>
+
 <script src="app.js?v=auth-session-5"></script>
 </body>
 </html>
