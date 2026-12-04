@@ -182,10 +182,15 @@ export async function onRequestPost({ request, env }) {
 
   const latestUserMessage = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
   const requestedAgent = typeof body?.agent === "string" ? body.agent : "auto";
-  const selectedAgent = requestedAgent !== "auto" && Object.prototype.hasOwnProperty.call(AGENTS, requestedAgent)
-    ? requestedAgent
-    : detectAgent(latestUserMessage);
-  const specialist = AGENTS[selectedAgent] || AGENTS.general;
+  const hasManualAgent = requestedAgent !== "auto" && Object.prototype.hasOwnProperty.call(AGENTS, requestedAgent);
+  const routingContext = safeMessages
+    .filter((item) => item.role === "user")
+    .slice(-4)
+    .map((item) => item.content)
+    .join("\\n")
+    .slice(-9000);
+  let selectedAgent = hasManualAgent ? requestedAgent : detectAgent(routingContext || latestUserMessage);
+  let specialist = AGENTS[selectedAgent] || AGENTS.general;
 
   if (!env.AI || typeof env.AI.run !== "function") {
     return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
@@ -248,6 +253,18 @@ export async function onRequestPost({ request, env }) {
     if (intentOutcome.status === "fulfilled") {
       independentAgents.results.intent_understanding = intentOutcome.value;
       independentAgents.used.push("intent_understanding");
+      // Let the intent agent refine automatic routing using its structured interpretation.
+      if (!hasManualAgent && intentOutcome.value?.result && typeof intentOutcome.value.result === "object") {
+        const intentResult = intentOutcome.value.result;
+        const intentText = [
+          intentResult.primary_intent,
+          intentResult.desired_deliverable,
+          ...(Array.isArray(intentResult.secondary_intents) ? intentResult.secondary_intents : [])
+        ].filter((value) => typeof value === "string").join(" ");
+        const intentRoute = detectAgent(intentText);
+        if (intentRoute !== "general") selectedAgent = intentRoute;
+        specialist = AGENTS[selectedAgent] || AGENTS.general;
+      }
     }
     if (researchOutcome.status === "fulfilled" && researchOutcome.value) {
       independentAgents.results.research_analysis = researchOutcome.value;
