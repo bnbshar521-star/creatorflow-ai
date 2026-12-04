@@ -683,12 +683,12 @@
         window.speechSynthesis.cancel();
         document.querySelectorAll('[data-action="speak"].is-speaking').forEach((item) => item.classList.remove("is-speaking"));
         const plainText = message.content
-          .replace(/```[\\s\\S]*?```/g, " ")
-          .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, " ")
-          .replace(/\\[([^\\]]+)\\]\\(https?:\\/\\/[^)]+\\)/g, "$1")
-          .replace(/[#*_\`>|]/g, " ")
-          .replace(/https?:\\/\\/\\S+/g, " ")
-          .replace(/\\s+/g, " ").trim();
+          .replace(/```[\s\S]*?```/g, " ")
+          .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+          .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
+          .replace(/[#*_`>|]/g, " ")
+          .replace(/https?:\/\/\S+/g, " ")
+          .replace(/\s+/g, " ").trim();
         if (!plainText) return;
         const utterance = new SpeechSynthesisUtterance(plainText);
         const isArabic = /[\\u0600-\\u06FF]/.test(plainText);
