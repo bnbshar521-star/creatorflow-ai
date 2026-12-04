@@ -881,6 +881,9 @@
   }
 
   function setSending(isSending) {
+    if (isSending && speechRecognition) speechRecognition.stop();
+    const voiceButton = el("voiceInputBtn");
+    if (voiceButton) voiceButton.disabled = isSending;
     sendBtn.classList.toggle("hidden", isSending);
     stopBtn.classList.toggle("hidden", !isSending);
     sendBtn.disabled = isSending;
@@ -1044,6 +1047,77 @@
     if (abortController) abortController.abort();
   }
 
+  // ---------- Voice typing (browser speech recognition) ----------
+
+  let speechRecognition = null;
+  let voiceBaseText = "";
+  let voiceFinalText = "";
+  let voiceInterimText = "";
+
+  function setVoiceButtonState(listening) {
+    const button = el("voiceInputBtn");
+    if (!button) return;
+    button.classList.toggle("is-listening", listening);
+    button.setAttribute("aria-pressed", String(listening));
+    const label = settings.lang === "ar"
+      ? (listening ? "إيقاف الإملاء الصوتي" : "الكتابة بالصوت")
+      : (listening ? "Stop voice typing" : "Start voice typing");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  function toggleVoiceInput() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert(settings.lang === "ar"
+        ? "الإملاء الصوتي غير مدعوم في هذا المتصفح. جرّب Chrome المحدّث."
+        : "Voice typing is not supported in this browser. Try an updated version of Chrome.");
+      return;
+    }
+    if (speechRecognition) {
+      speechRecognition.stop();
+      return;
+    }
+    try {
+      speechRecognition = new SpeechRecognition();
+      speechRecognition.lang = settings.lang === "ar" ? "ar" : "en-US";
+      speechRecognition.continuous = false;
+      speechRecognition.interimResults = true;
+      voiceBaseText = promptInput.value.trim();
+      voiceFinalText = "";
+      voiceInterimText = "";
+      speechRecognition.onresult = (event) => {
+        voiceInterimText = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const transcript = event.results[i][0]?.transcript || "";
+          if (event.results[i].isFinal) voiceFinalText += transcript;
+          else voiceInterimText += transcript;
+        }
+        promptInput.value = [voiceBaseText, voiceFinalText, voiceInterimText]
+          .filter(Boolean).join(voiceBaseText ? " " : "");
+        autoResize();
+      };
+      speechRecognition.onerror = (event) => {
+        if (event.error !== "no-speech" && event.error !== "aborted") {
+          alert(settings.lang === "ar"
+            ? "تعذّر التعرّف على الصوت. تحقق من إذن الميكروفون والاتصال."
+            : "Speech recognition failed. Check microphone permission and your connection.");
+        }
+      };
+      speechRecognition.onend = () => {
+        speechRecognition = null;
+        voiceInterimText = "";
+        setVoiceButtonState(false);
+      };
+      speechRecognition.start();
+      setVoiceButtonState(true);
+    } catch (error) {
+      speechRecognition = null;
+      setVoiceButtonState(false);
+      alert(settings.lang === "ar" ? "تعذّر تشغيل الميكروفون." : "Could not start the microphone.");
+    }
+  }
+
   // ---------- Composer UX ----------
 
   function autoResize() {
@@ -1097,6 +1171,7 @@
 
   function wireEvents() {
     composerForm.addEventListener("submit", handleSend);
+    el("voiceInputBtn")?.addEventListener("click", toggleVoiceInput);
     const attachBtn = el("attachBtn");
     const attachMenu = el("attachMenu");
     const accountMenuBtn = el("accountMenuBtn");
