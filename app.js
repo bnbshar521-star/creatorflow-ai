@@ -570,8 +570,10 @@
   // Very small, safe markdown-ish formatter: fenced code, inline code, bold.
   function formatContent(raw) {
     const escaped = escapeHtml(raw);
-    const withBlocks = escaped.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
-    const withInline = withBlocks.replace(/`([^`]+)`/g, "<code>$1</code>");
+    const withImages = escaped.replace(/\[\[CF_IMAGE:([A-Za-z0-9+/=]{100,5000000})\]\]/g,
+      '<img src="data:image/jpeg;base64,$1" alt="CreatorFlow generated image" loading="lazy" style="display:block;max-width:100%;height:auto;border-radius:12px;margin-top:12px">');
+    const withBlocks = withImages.replace(/\x60\x60\x60([\s\S]*?)\x60\x60\x60/g, (_, code) => "<pre><code>" + code.trim() + "</code></pre>");
+    const withInline = withBlocks.replace(/\x60([^\x60]+)\x60/g, "<code>$1</code>");
     const withBold = withInline.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     // Render only explicit HTTP(S) Markdown links; all source text is escaped first.
     return withBold.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
