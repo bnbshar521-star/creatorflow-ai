@@ -14,3 +14,17 @@ script_name = "creatorflow-agent-orchestrator"
 name = "INTENT_ANALYZER"
 class_name = "IntentUnderstandingAgent"
 script_name = "creatorflow-agent-orchestrator"
+[[durable_objects.bindings]]
+name = "RESEARCH_ANALYST"
+class_name = "ResearchAnalystAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "FACT_CHECKER"
+class_name = "FactCheckerAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "QUALITY_CONTROLLER"
+class_name = "QualityControllerAgent"
+script_name = "creatorflow-agent-orchestrator"
