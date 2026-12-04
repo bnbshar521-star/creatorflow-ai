@@ -1501,3 +1501,24 @@ html,body,.app,.main,.chat-scroll{background:#030405!important;color:#F7F9FC}
 .account-menu .sign-out-item:hover{background:rgba(200,70,70,.1)}
 html[dir="rtl"] .auth-card{direction:rtl}
 @media(max-width:480px){.auth-card{padding:30px 22px 24px}.auth-card h1{font-size:22px}}
+
+
+/* Voice typing control */
+.voice-btn{
+  flex:0 0 29px;width:29px;min-width:29px;height:29px;
+  display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--border);border-radius:50%;
+  background:transparent;color:var(--text-muted);cursor:pointer;
+  transition:background .15s ease,color .15s ease,border-color .15s ease;
+}
+.voice-btn .icon{width:16px;height:16px}
+.voice-btn:hover{background:var(--surface-hover);color:var(--text)}
+.voice-btn.is-listening{
+  color:#fff;background:#B94747;border-color:#B94747;
+  box-shadow:0 0 0 4px rgba(185,71,71,.14);
+}
+.voice-btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:560px){
+  .voice-btn{flex-basis:25px;width:25px;min-width:25px;height:25px}
+  .voice-btn .icon{width:13px;height:13px}
+}
