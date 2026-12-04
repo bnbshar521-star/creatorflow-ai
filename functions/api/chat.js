@@ -357,9 +357,10 @@ export async function onRequestPost({ request, env }) {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
+      // Use the full supported step budget for better detail and prompt adherence.
       const imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
         prompt: imagePrompt,
-        steps: 4
+        steps: 8
       });
       if (!imageResult?.image || typeof imageResult.image !== "string") {
         throw new Error("The image model returned no image.");
