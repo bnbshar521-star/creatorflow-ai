@@ -580,24 +580,49 @@
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
 
+  async function shareGeneratedImage(src) {
+    try {
+      const response = await fetch(src);
+      const blob = await response.blob();
+      const file = new File([blob], "creatorflow-image.jpg", { type: blob.type || "image/jpeg" });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "CreatorFlow AI image" });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "CreatorFlow AI image", text: "Generated with CreatorFlow AI", url: window.location.href });
+        return;
+      }
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(window.location.href);
+        alert("تم نسخ رابط CreatorFlow للمشاركة.");
+      }
+    } catch (error) {
+      if (error && error.name !== "AbortError") console.error("Image sharing failed:", error);
+    }
+  }
+
   function openGeneratedImage(src) {
     let viewer = document.getElementById("cfImageViewer");
     if (!viewer) {
       viewer = document.createElement("div");
       viewer.id = "cfImageViewer";
       viewer.className = "cf-image-viewer";
-      viewer.innerHTML = '<div class="cf-image-viewer-toolbar"><a class="cf-image-download" download="creatorflow-image.jpg" href="#">تنزيل الصورة</a><button type="button" class="cf-image-close" aria-label="Close image">×</button></div><img class="cf-image-full" alt="Generated image preview">';
+      viewer.innerHTML = '<div class="cf-image-viewer-toolbar"><a class="cf-image-icon-btn cf-image-download" download="creatorflow-image.jpg" href="#" aria-label="Download image" title="Download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 17v3h14v-3"/></svg></a><button type="button" class="cf-image-icon-btn cf-image-share" aria-label="Share image" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4m-6.6 9 6.6 4.4"/></svg></button><button type="button" class="cf-image-icon-btn cf-image-close" aria-label="Close image" title="Close">×</button></div><img class="cf-image-full" alt="Generated image preview">';
       document.body.appendChild(viewer);
       viewer.addEventListener("click", (event) => {
         if (event.target === viewer || event.target.closest(".cf-image-close")) viewer.classList.remove("is-open");
+      });
+      viewer.querySelector(".cf-image-share").addEventListener("click", () => {
+        const image = viewer.querySelector(".cf-image-full");
+        shareGeneratedImage(image.src);
       });
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") viewer.classList.remove("is-open");
       });
     }
     viewer.querySelector(".cf-image-full").src = src;
-    const download = viewer.querySelector(".cf-image-download");
-    download.href = src;
+    viewer.querySelector(".cf-image-download").href = src;
     viewer.classList.add("is-open");
   }
 
@@ -616,18 +641,6 @@
           openGeneratedImage(image.src);
         }
       });
-      const actions = document.createElement("div");
-      actions.className = "cf-image-actions";
-      const open = document.createElement("button");
-      open.type = "button";
-      open.textContent = "فتح الصورة";
-      open.addEventListener("click", () => openGeneratedImage(image.src));
-      const download = document.createElement("a");
-      download.href = image.src;
-      download.download = "creatorflow-image.jpg";
-      download.textContent = "تنزيل الصورة";
-      actions.append(open, download);
-      image.insertAdjacentElement("afterend", actions);
     });
   }
 
