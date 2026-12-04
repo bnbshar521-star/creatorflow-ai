@@ -19,9 +19,12 @@ for (const file of files) {
     continue;
   }
   for (let i = 0; i < scripts.length; i++) {
+    const isCloudflareModule = file.startsWith("functions/api/") || file.startsWith("agent-orchestrator/");
     const result = file.endsWith(".mjs")
       ? spawnSync("node", ["--check", file], { encoding: "utf8" })
-      : spawnSync("node", ["--check"], { input: scripts[i], encoding: "utf8" });
+      : isCloudflareModule
+        ? spawnSync("node", ["--input-type=module", "--check"], { input: scripts[i], encoding: "utf8" })
+        : spawnSync("node", ["--check"], { input: scripts[i], encoding: "utf8" });
     if (result.status !== 0) {
       console.error("Syntax error in " + file + " (script " + (i + 1) + "):\n" + result.stderr);
       failed = true;
