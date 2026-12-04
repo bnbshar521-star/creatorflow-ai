@@ -50,7 +50,7 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json(); } catch { return reply({ error: "Invalid JSON request." }, 400, origin); }
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > 1800) return reply({ error: "Enter an image prompt (1–1800 characters)." }, 400, origin);
-  const steps = Math.max(4, Math.min(8, Number.isInteger(body?.steps) ? body.steps : 4));
+  const steps = Math.max(4, Math.min(8, Number.isInteger(body?.steps) ? body.steps : 8));
 
   const failures = [];
   const asBase64 = bytes => {
