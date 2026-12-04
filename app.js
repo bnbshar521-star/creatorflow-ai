@@ -1061,7 +1061,7 @@
       : [older.find((message) => message.role === "user"), ...older.slice(-14)].filter(Boolean);
     const lines = selected.map((message) => {
       const role = message.role === "user" ? "User" : "CreatorFlow";
-      const content = String(message.content || "").replace(/\s+/g, " ").trim();
+      const content = String(message.content || "").replace(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\]\]/g, "[Generated image artifact]").replace(/\s+/g, " ").trim();
       return content ? role + ": " + content.slice(0, 420) : "";
     }).filter(Boolean);
     const prefix = older.length > selected.length
@@ -1098,9 +1098,9 @@
       .filter((message) => message.role === "user" || message.role === "assistant")
       .map((message) => ({
         role: message.role,
-        content: Array.isArray(message.content)
+        content: String(Array.isArray(message.content)
           ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
-          : message.content
+          : message.content || "").replace(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\]\]/g, "[Generated image artifact omitted from AI context]")
       }));
 
     const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
