@@ -1551,14 +1551,14 @@ html[dir="rtl"] .auth-card{direction:rtl}
 }
 
 
-/* Generated image viewing and download controls */
+/* Minimal generated-image viewer: icon-only actions */
 .cf-generated-image{cursor:zoom-in;display:block;max-width:100%;height:auto;border-radius:12px;margin-top:12px}
 .cf-generated-image:focus{outline:2px solid var(--ai-accent);outline-offset:3px}
-.cf-image-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:9px}
-.cf-image-actions button,.cf-image-actions a,.cf-image-download{display:inline-flex;align-items:center;justify-content:center;padding:9px 13px;border:1px solid #35547b;border-radius:9px;background:#142a46;color:#eaf3ff;text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
-.cf-image-actions button:hover,.cf-image-actions a:hover,.cf-image-download:hover{background:#1c3c64}
-.cf-image-viewer{display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);padding:12px;align-items:center;justify-content:center;flex-direction:column;gap:12px}
+.cf-image-viewer{display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.96);padding:12px;align-items:center;justify-content:center}
 .cf-image-viewer.is-open{display:flex}
-.cf-image-viewer-toolbar{width:min(1100px,100%);display:flex;justify-content:flex-end;gap:10px}
-.cf-image-close{width:42px;height:42px;border:1px solid #53647a;border-radius:50%;background:#17263a;color:#fff;font-size:27px;line-height:1;cursor:pointer}
-.cf-image-full{display:block;max-width:min(1100px,100%);max-height:calc(100dvh - 90px);object-fit:contain;border-radius:8px}
+.cf-image-viewer-toolbar{position:absolute;top:calc(env(safe-area-inset-top, 0px) + 14px);right:16px;z-index:2;display:flex;gap:10px}
+.cf-image-icon-btn{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.28);border-radius:50%;background:rgba(15,23,42,.82);color:#fff;text-decoration:none;cursor:pointer;backdrop-filter:blur(10px)}
+.cf-image-icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cf-image-close{font-size:27px;line-height:1}
+.cf-image-icon-btn:focus-visible{outline:2px solid #9cc8ff;outline-offset:3px}
+.cf-image-full{display:block;max-width:100%;max-height:calc(100dvh - 28px);object-fit:contain;border-radius:8px}
