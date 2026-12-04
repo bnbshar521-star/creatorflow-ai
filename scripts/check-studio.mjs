@@ -19,6 +19,6 @@ for (const id of ["cfImgFile","cfImgGo","cfVidFile","cfVidPlay","cfPBuild","cfPC
   if (!ids.includes(id)) throw new Error("Missing required Studio control: " + id);
 }
 for (const id of ["cfBrandSave","cfBrandExport","cfVidPlay","cfImgGo","cfPBuild"]) {
-  if (!source.includes('$("#' + id + '")')) throw new Error("Missing handler reference for " + id);
+  if (!source.includes('$("' + id + '")')) throw new Error("Missing handler reference for " + id);
 }
 console.log("CreatorFlow Studio structure checks passed.");
