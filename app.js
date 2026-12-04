@@ -377,7 +377,10 @@
       if (error) alert(error.message);
       el("accountMenu")?.classList.add("hidden");
     });
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      // getSession() owns the initial boot decision. Ignore a late empty
+      // INITIAL_SESSION event so it cannot hide an app after OAuth succeeds.
+      if (!session && event !== "SIGNED_OUT") return;
       Promise.resolve().then(() => handleAuthSession(session));
     });
   }
