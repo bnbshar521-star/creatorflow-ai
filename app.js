@@ -265,7 +265,12 @@
   async function startGoogleSignIn() {
     const message = el("authMessage");
     const button = el("googleSignInBtn");
+    if (!message || !button) return;
     message.textContent = "";
+    if (!supabaseClient?.auth) {
+      message.textContent = "خدمة تسجيل الدخول لم تجهز بعد. حدّث الصفحة وحاول مجدداً.";
+      return;
+    }
     button.disabled = true;
     button.classList.add("is-loading");
     try {
@@ -348,7 +353,6 @@
   }
 
   function wireAuthEvents() {
-    el("googleSignInBtn")?.addEventListener("click", startGoogleSignIn);
     el("signOutBtn")?.addEventListener("click", async () => {
       const { error } = await supabaseClient.auth.signOut();
       if (error) alert(error.message);
@@ -1316,6 +1320,11 @@
   // ---------- Init ----------
 
   async function init() {
+    const googleButton = el("googleSignInBtn");
+    if (googleButton && !googleButton.dataset.authClickBound) {
+      googleButton.dataset.authClickBound = "true";
+      googleButton.addEventListener("click", startGoogleSignIn);
+    }
     if (!window.supabase?.createClient) {
       showCloudStatus("Supabase client could not load. Refresh the page.");
       el("authMessage").textContent = "Authentication service failed to load. Please refresh.";
