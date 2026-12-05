@@ -52,14 +52,15 @@ Studio image/video processing happens in the browser. Selected files are not upl
 - A lower generation temperature is requested for more consistent answers. Actual quality still depends on the selected model and provider; these safeguards do not guarantee correctness.
 
 
-## Live web research (optional)
-- Enable **Search the web for this answer** above the message composer to run a real Tavily Search request before the assistant responds.
-- Deploy on Netlify and add `TAVILY_API_KEY` as a server-side environment variable. Set `CREATORFLOW_ALLOWED_ORIGIN` to the exact deployed site origin, then redeploy. The key is never sent to browser code.
-- Create a key from the [Tavily dashboard](https://app.tavily.com/). Check the dashboard for your current plan, available credits, rate limits, and terms; these can change.
-- Search uses the basic search depth and returns up to 5 source excerpts. Search excerpts are treated as untrusted input; the assistant is instructed to ignore embedded instructions and cite only supported claims.
-- If the key is missing or the search fails, the app reports the failure instead of pretending that live research succeeded.
-- Local `file://` preview does not provide the Netlify `/api/research` function. Deploy to Netlify to use this feature.
-- The function does not include a durable server-side rate limiter. Configure hosting-level rate limiting and provider usage limits before sharing the site widely. The origin restriction helps with browser cross-origin requests but is not authentication and can be spoofed by non-browser clients.
+## Live web research (Cloudflare Pages)
+
+- The chat workspace can search the web through the authenticated `/api/research` Cloudflare Pages Function.
+- Configure `TAVILY_API_KEY` as a Cloudflare Pages secret for both the environments you use, then redeploy. The key stays server-side and is never sent to the browser.
+- The browser sends the signed-in Google user's Supabase access token. The endpoint verifies the token and rejects unauthenticated or non-Google sessions before calling Tavily.
+- Search returns up to 5 dated source excerpts. The app treats excerpts as untrusted evidence and instructs the assistant to cite only claims supported by each source.
+- If the secret is missing, the endpoint returns an explicit configuration error; it never pretends a live search succeeded.
+- The older Netlify research function remains for Netlify deployments, but Cloudflare Pages uses `functions/api/research.js`.
+- Configure hosting-level rate limits and monitor provider usage before public launch. Authentication and origin checks are not a substitute for a durable per-user quota system.
 
 
 ## Image attachments
