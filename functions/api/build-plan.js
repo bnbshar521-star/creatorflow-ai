@@ -61,8 +61,7 @@ async function callAgent(namespace, actorName, payload) {
   const response = await stub.fetch("https://creatorflow-agent.internal/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(45000)
+    body: JSON.stringify(payload)
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error([result.error || "Builder agent request failed.", result.detail].filter(Boolean).join(": "));
