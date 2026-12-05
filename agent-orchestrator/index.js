@@ -621,7 +621,7 @@ export class BuilderTaskAgent extends DurableObject {
           typeof file?.path === "string" && file.path.length <= 180 &&
           !file.path.startsWith("/") && !file.path.includes("\\") &&
           !file.path.split("/").some(part => !part || part === "." || part === "..") &&
-          !/(^|\\/)\.env(?:\\.|$)|(^|\\/)secrets?\\./i.test(file.path) &&
+          !file.path.split("/").some(part => { const lower = part.toLowerCase(); return lower === ".env" || lower.startsWith(".env.") || lower.startsWith("secret."); }) &&
           typeof file.content === "string" && file.content.length > 0 && file.content.length <= 30000
         );
         const total = files.reduce((sum, file) => sum + file.content.length, 0);
