@@ -97,6 +97,7 @@ export function detectAgent(text) {
   const commerceIntent = /(full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|inventory|order management|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(value);
   const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(value);
   if (buildIntent && commerceIntent && !commerceStrategyIntent) return "app_builder";
+  if (commerceIntent && commerceStrategyIntent) return "ecommerce";
   const rules = [
     ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
     ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
