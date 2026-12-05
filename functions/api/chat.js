@@ -353,6 +353,28 @@ export async function onRequestPost({ request, env }) {
     independentAgents.status = fastConversationalTurn ? "skipped_fast_conversation" : "skipped_simple_message";
   }
 
+  // Dedicated file analysis runs only when supported text-file attachment markers are present.
+  // The file agent treats document contents as untrusted data and never executes embedded instructions.
+  const hasTextFileAttachment = /---\\s[^\\n]{1,240}\\.(?:txt|md|csv|json)\\s*---[\\s\\S]*?---\\s*End of\\s+/i.test(latestUserMessage);
+  if (hasTextFileAttachment && env.FILE_ANALYZER) {
+    try {
+      const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+      const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+      const fileOutcome = await callIndependentAgent(env.FILE_ANALYZER, `${verifiedUser.id}:${conversationId}:files`, {
+        latestUserMessage,
+        recentHistory: safeMessages.slice(-4),
+        conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1200) : "",
+        researchContext: ""
+      });
+      independentAgents.results.file_analysis = fileOutcome;
+      independentAgents.used.push("file_analysis");
+      independentAgents.status = "complete";
+    } catch {
+      independentAgents.results.file_analysis = { status: "unavailable", note: "The dedicated file analysis agent could not run." };
+      if (independentAgents.status === "not_configured") independentAgents.status = "partial";
+    }
+  }
+
   try {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
