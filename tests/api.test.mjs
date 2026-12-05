@@ -90,6 +90,9 @@ test("Builder API answers CORS preflight without starting inference", async () =
 test("intent router selects the dedicated website and application builders", () => {
   assert.equal(detectAgent("Create a responsive website for my portfolio"), "website_builder");
   assert.equal(detectAgent("Build a mobile app with user accounts and a database"), "app_builder");
+  assert.equal(detectAgent("Build a full-stack e-commerce store with cart, checkout, orders, and admin dashboard"), "app_builder");
+  assert.equal(detectAgent("Create an online store with inventory management"), "app_builder");
+  assert.equal(detectAgent("Create an e-commerce marketing strategy"), "ecommerce");
 });
 
 test("intent router selects the file analyst for attached text files", () => {
