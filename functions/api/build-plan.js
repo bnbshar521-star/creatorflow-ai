@@ -1,5 +1,5 @@
-// Authenticated Builder planning endpoint.
-// Produces a structured, reviewed implementation blueprint; it does not claim to generate or deploy code.
+// Authenticated Builder endpoint: architecture, quality review, and real source-code generation.
+// This returns code as data; it does not write files to a repository or deploy a project.
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
@@ -33,7 +33,7 @@ async function callAgent(namespace, actorName, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(25000)
+    signal: AbortSignal.timeout(12000)
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || "Builder agent request failed.");
@@ -75,44 +75,77 @@ export async function onRequestPost({ request, env }) {
   if (!prompt || prompt.length > 12000) {
     return json({ error: "Describe the website or application (1–12,000 characters).", code: "INVALID_PROMPT" }, 400, origin);
   }
-  const projectContext = typeof body?.projectContext === "string" ? body.projectContext.slice(0, 5000) : "";
+  const projectContext = typeof body?.projectContext === "string" ? body.projectContext.slice(0, 3000) : "";
   const recentHistory = Array.isArray(body?.recentHistory)
-    ? body.recentHistory.slice(-6).map((item) => ({
+    ? body.recentHistory.slice(-4).map((item) => ({
         role: item?.role === "assistant" ? "assistant" : "user",
-        content: String(item?.content || "").slice(0, 1200)
+        content: String(item?.content || "").slice(0, 900)
       }))
     : [];
   const conversationId = typeof body?.conversationId === "string" && /^[A-Za-z0-9._:-]{1,100}$/.test(body.conversationId)
     ? body.conversationId : "builder";
   const actorName = `${user.id}:${conversationId}`;
-  const payload = {
-    latestUserMessage: prompt,
-    recentHistory,
-    conversationMemory: projectContext
-  };
+  const basePayload = { latestUserMessage: prompt, recentHistory, conversationMemory: projectContext.slice(0, 1500) };
 
+  let architecture;
   try {
-    const architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, payload);
-    const blueprint = architecture.result;
-    const review = await callAgent(env.BUILDER_QUALITY, actorName, {
-      latestUserMessage: prompt,
-      draftReply: JSON.stringify(blueprint).slice(0, 7000),
-      recentHistory
-    });
-    return json({
-      status: "blueprint_ready",
-      project_type: blueprint.project_type || "web_application",
-      blueprint,
-      quality_review: review.result,
-      ready_for_implementation: review.result?.verdict === "pass",
-      note: "This endpoint creates and reviews the technical blueprint. Source-code generation, preview, and deployment are separate implementation stages."
-    }, 200, origin);
+    architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, basePayload);
   } catch (error) {
-    const message = String(error?.message || "");
-    const missingBinding = /binding is not configured/i.test(message);
+    const missingBinding = /binding is not configured/i.test(String(error?.message || ""));
     return json({
-      error: missingBinding ? "Builder agents are not connected to this Pages deployment yet." : "The Builder could not complete the blueprint. Please try again.",
-      code: missingBinding ? "BUILDER_NOT_CONFIGURED" : "BUILDER_PLAN_FAILED"
+      error: missingBinding ? "Builder Architect is not connected to this Pages deployment yet." : "The Builder could not create the technical blueprint. Please try again.",
+      code: missingBinding ? "BUILDER_NOT_CONFIGURED" : "BUILDER_ARCHITECT_FAILED"
     }, missingBinding ? 503 : 502, origin);
   }
+
+  const blueprint = architecture.result;
+  const [reviewOutcome, codeOutcome] = await Promise.allSettled([
+    callAgent(env.BUILDER_QUALITY, actorName, {
+      latestUserMessage: prompt,
+      recentHistory: recentHistory.slice(-3),
+      draftReply: JSON.stringify(blueprint).slice(0, 7000)
+    }),
+    callAgent(env.DEVELOPER_AGENT, actorName, {
+      latestUserMessage: prompt,
+      recentHistory: recentHistory.slice(-2),
+      conversationMemory: projectContext.slice(0, 700),
+      draftReply: JSON.stringify({
+        approved_architecture_blueprint: blueprint,
+        instruction: "Generate a runnable first implementation as complete source files. Respect the blueprint. Include concise setup instructions, acceptance criteria, and meaningful tests."
+      }).slice(0, 7000)
+    })
+  ]);
+
+  const qualityReview = reviewOutcome.status === "fulfilled" ? reviewOutcome.value.result : {
+    verdict: "unavailable",
+    issues: ["The independent Builder quality review could not complete."]
+  };
+  const codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
+  const codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
+  const files = Array.isArray(codeGeneration?.files) ? codeGeneration.files.slice(0, 12) : [];
+  const ready = qualityReview?.verdict === "pass" && !!codeGeneration && files.length > 0;
+
+  return json({
+    status: codeGeneration ? "code_generated" : "blueprint_ready",
+    project_type: blueprint.project_type || "web_application",
+    blueprint,
+    quality_review: qualityReview,
+    code_generation: codeGeneration ? {
+      summary: codeGeneration.summary || "",
+      architecture: Array.isArray(codeGeneration.architecture) ? codeGeneration.architecture : [],
+      files,
+      implementation_steps: Array.isArray(codeGeneration.implementation_steps) ? codeGeneration.implementation_steps : [],
+      setup_instructions: Array.isArray(codeGeneration.setup_instructions) ? codeGeneration.setup_instructions : [],
+      acceptance_criteria: Array.isArray(codeGeneration.acceptance_criteria) ? codeGeneration.acceptance_criteria : [],
+      tests: Array.isArray(codeGeneration.tests) ? codeGeneration.tests : [],
+      security_checks: Array.isArray(codeGeneration.security_checks) ? codeGeneration.security_checks : [],
+      blockers: Array.isArray(codeGeneration.blockers) ? codeGeneration.blockers : []
+    } : null,
+    code_generation_error: codeError,
+    ready_for_review: ready,
+    files_saved: false,
+    tests_executed: false,
+    deployed: false,
+    note: "The Builder returns a reviewed blueprint and generated source files. Files are not yet written to a repository, executed, or deployed; those require separate workspace and runtime stages."
+  }, 200, origin);
 }
