@@ -16,6 +16,34 @@ const AGENTS = {
     label: "Website and app builder",
     prompt: "Act as a senior full-stack product engineer. Prioritize production-quality websites and applications: clear requirements, polished responsive UI, robust frontend and backend, secure data models, accessibility, tests, and deployment readiness. Use the Builder Architect blueprint and its quality review when provided. Do not claim source files were created, code was executed, or deployment occurred unless those actions actually happened. When the user asks to build, provide implementation-ready code or a precise next implementation step rather than vague advice."
   },
+  website_builder: {
+    label: "Website Builder Agent",
+    prompt: "Use the dedicated Website Builder Agent findings to draft responsive, accessible websites and landing pages. Distinguish drafted code from saved, executed, tested, previewed, or deployed code."
+  },
+  app_builder: {
+    label: "Application Builder Agent",
+    prompt: "Use the dedicated App Builder Agent findings for full applications, SaaS, dashboards, backend APIs, database models, authentication, authorization, tests, and secure deployment architecture."
+  },
+  data_analysis: {
+    label: "Data Analysis Agent",
+    prompt: "Use the Data Analysis Agent findings. Analyze only supplied data and disclose limitations; never fabricate calculations or data."
+  },
+  design: {
+    label: "Design and UX Agent",
+    prompt: "Use the Design Agent findings to create accessible, responsive product UX specifications and design systems."
+  },
+  audio: {
+    label: "Audio and Speech Agent",
+    prompt: "Use the Audio and Speech Agent findings for scripts, narration, captions and SSML. Do not claim audio was synthesized without a connected runtime."
+  },
+  video: {
+    label: "Video Production Agent",
+    prompt: "Use the Video Agent findings for storyboards, scenes, timing, and editing plans. Do not claim a video was rendered without a connected runtime."
+  },
+  marketing: {
+    label: "Marketing Agent",
+    prompt: "Use the Marketing Agent findings for ethical marketing plans and original content. Never invent product claims or results."
+  },
   strategy: {
     label: "Content strategist",
     prompt: "Act as a content strategist. Build audience-aware strategies, calendars, positioning and measurable experiments. Ask only essential questions."
@@ -57,7 +85,13 @@ const AGENTS = {
 function detectAgent(text) {
   const value = String(text || "").toLowerCase();
   const rules = [
-    ["builder", /(website|web site|web app|web application|mobile app|application|software|saas|dashboard|frontend|backend|full.?stack|build me (?:a )?(?:site|website|app)|create (?:a )?(?:site|website|app)|موقع|مواقع|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي|ابني لي)/i],
+    ["app_builder", /(mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي)/i],
+    ["website_builder", /(website|web site|landing page|portfolio site|موقع|مواقع|صفحة هبوط|موقع إلكتروني|موقع الكتروني|صفحة ويب)/i],
+    ["data_analysis", /(analy[sz]e (?:this )?data|data analysis|spreadsheet|csv|dataset|statistics|chart|حلل البيانات|تحليل بيانات|جدول بيانات|إحصائيات|احصائيات)/i],
+    ["design", /(ux|ui|user experience|design system|wireframe|mockup|تصميم واجهة|تجربة المستخدم|نظام تصميم|وايرفريم)/i],
+    ["audio", /(audio|speech|voiceover|transcri|narration|ssml|صوت|تفريغ صوت|تحويل كلام|تعليق صوتي)/i],
+    ["video", /(video|storyboard|shot list|animation|فيديو|مشاهد|ستوري بورد|تحريك)/i],
+    ["marketing", /(marketing|campaign|promotion|launch plan|تسويق|حملة إعلانية|حملة تسويقية|ترويج)/i],
     ["shortform", /(tiktok|reels|shorts|short.form|فيديو قصير|تيك.?توك|ريلز|شورتس)/i],
     ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/i],
     ["social", /(followers|engagement|views|reach|algorithm|متابعين|مشاهدات|تفاعل|انتشار|نمو الصفحة)/i],
