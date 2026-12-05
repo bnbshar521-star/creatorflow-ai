@@ -25,8 +25,12 @@ export async function onRequestOptions({ request }) {
 }
 
 export function detectBuilderKind(prompt, projectType = "") {
-  return /mobile app|native app|web app|web application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم/i.test(String(prompt || "")) ||
-    /app|software|saas|dashboard/i.test(String(projectType || "")) ? "app_builder" : "website_builder";
+  const request = String(prompt || "");
+  const project = String(projectType || "");
+  if (/website|web site|landing page|portfolio site|موقع|صفحة هبوط|صفحة ويب/i.test(request)) return "website_builder";
+  if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم|برمجة/i.test(request)) return "app_builder";
+  if (/(^|[_\\s-])(mobile_app|native_app|web_app|saas|dashboard|software|application)([_\\s-]|$)/i.test(project)) return "app_builder";
+  return "website_builder";
 }
 
 export function validateBuilderFiles(rawFiles) {
