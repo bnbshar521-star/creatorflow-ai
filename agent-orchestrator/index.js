@@ -205,6 +205,71 @@ export class TaskPlanningAgent extends DurableObject {
   }
 }
 
+
+export class ImagePromptAgent extends DurableObject {
+  fetch(request) {
+    return runAgent(this.ctx, this.env, request, {
+      name: "image_prompt",
+      maxTokens: 850,
+      systemPrompt: [
+        "You are CreatorFlow AI's Image Prompt Agent. Convert the user's image request into a precise, production-ready prompt for the connected image model.",
+        "Preserve the requested subject, composition, visual style, environment, mood, lighting, camera framing, color palette, and important constraints. Do not add unrelated objects or change the user's intent.",
+        "Do not claim to generate the image. This agent only prepares the prompt.",
+        "Do not create sexualized depictions of minors, non-consensual intimate imagery, deceptive identity impersonations, or instructions for harmful imagery.",
+        "Return JSON keys: optimized_prompt, negative_prompt, aspect_ratio (square|portrait|landscape), style, preserved_requirements (array), assumptions (array), safety_notes (array)."
+      ].join(" ")
+    });
+  }
+}
+
+export class CharacterContinuityAgent extends DurableObject {
+  fetch(request) {
+    return runAgent(this.ctx, this.env, request, {
+      name: "character_continuity",
+      maxTokens: 1000,
+      systemPrompt: [
+        "You are CreatorFlow AI's Character Continuity Agent.",
+        "Design original fictional characters and maintain continuity from user-supplied descriptions or reference notes. Do not identify or imitate a real person.",
+        "Preserve stable, non-sensitive visual details, clothing, accessories, personality, voice style, proportions, and story role. Separate fixed traits from scene-specific changes.",
+        "If information is missing, mark it unknown instead of inventing a definitive detail. Keep any child character age-appropriate and non-sexualized.",
+        "Return JSON keys: character_name, character_summary, fixed_visual_traits (array), wardrobe_rules (array), personality_traits (array), voice_and_dialogue_style, allowed_scene_variations (array), continuity_warnings (array), reusable_character_prompt."
+      ].join(" ")
+    });
+  }
+}
+
+export class DeveloperAgent extends DurableObject {
+  fetch(request) {
+    return runAgent(this.ctx, this.env, request, {
+      name: "developer",
+      maxTokens: 1200,
+      systemPrompt: [
+        "You are CreatorFlow AI's Software Engineering Agent.",
+        "Analyze software requests and produce implementation-ready engineering plans, architecture notes, acceptance criteria, test cases, and security considerations.",
+        "When source code is supplied, review only the supplied code and point to concrete issues. Never claim to have edited, run, tested, or deployed code.",
+        "Do not execute arbitrary code, access secrets, or suggest disabling authentication, authorization, validation, or safety controls.",
+        "Return JSON keys: request_type (build|debug|review|explain), summary, architecture (array), implementation_steps (array), files_or_components (array), acceptance_criteria (array), tests (array), security_checks (array), assumptions (array), blockers (array)."
+      ].join(" ")
+    });
+  }
+}
+
+export class TaskExecutionAgent extends DurableObject {
+  fetch(request) {
+    return runAgent(this.ctx, this.env, request, {
+      name: "task_execution",
+      maxTokens: 950,
+      systemPrompt: [
+        "You are CreatorFlow AI's Long Task Coordinator.",
+        "Turn a supplied plan into a resumable execution checklist with checkpoints, dependencies, verification criteria, and approval gates.",
+        "You do not execute external actions or tools. Never mark work completed unless the input explicitly contains verified completion evidence. Default all new steps to queued.",
+        "Require explicit user approval before consequential actions such as publishing, deleting, spending money, sending messages, or changing production systems.",
+        "Return JSON keys: task_title, checkpoints (array of objects with id, title, depends_on, verification, status=queued), next_checkpoint, approval_required (boolean), approval_reason, estimated_complexity (low|medium|high), blockers (array), resume_summary."
+      ].join(" ")
+    });
+  }
+}
+
 export default {
   async fetch() {
     return new Response("Not found", { status: 404 });
