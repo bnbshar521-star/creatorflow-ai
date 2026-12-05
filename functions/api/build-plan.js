@@ -24,6 +24,30 @@ export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
 }
 
+export function detectBuilderKind(prompt, projectType = "") {
+  return /mobile app|native app|web app|web application|software|saas|dashboard|backend|database|api|تطبيق|برنامج|منصة|لوحة تحكم/i.test(String(prompt || "")) ||
+    /app|software|saas|dashboard/i.test(String(projectType || "")) ? "app_builder" : "website_builder";
+}
+
+export function validateBuilderFiles(rawFiles) {
+  const seenPaths = new Set();
+  const candidates = Array.isArray(rawFiles) ? rawFiles.slice(0, 20) : [];
+  const accepted = candidates.filter((file) => {
+    const path = typeof file?.path === "string" ? file.path.trim() : "";
+    const content = typeof file?.content === "string" ? file.content : "";
+    if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\") ||
+        /[\\u0000-\\u001f]/.test(path) ||
+        path.split("/").some((part) => !part || part === "." || part === "..") ||
+        /(^|\\/)\\.env(?:$|\\.)|(^|\\/)secrets?\\./i.test(path) ||
+        !content || content.length > 30000 || seenPaths.has(path)) return false;
+    seenPaths.add(path);
+    return true;
+  });
+  const totalCharacters = accepted.reduce((sum, file) => sum + file.content.length, 0);
+  const files = totalCharacters <= 120000 ? accepted : [];
+  return { files, rejected: Math.max(0, candidates.length - files.length), totalCharacters };
+}
+
 async function callAgent(namespace, actorName, payload) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Builder agent binding is not configured.");
@@ -110,10 +134,9 @@ export async function onRequestPost({ request, env }) {
       draftReply: JSON.stringify(blueprint).slice(0, 7000)
     }),
     (() => {
-      const isApp = /mobile app|native app|web app|web application|software|saas|dashboard|backend|database|api|تطبيق|برنامج|منصة|لوحة تحكم/i.test(prompt) ||
-        /app|software|saas|dashboard/i.test(String(blueprint.project_type || ""));
-      const builderNamespace = isApp ? env.APP_BUILDER : env.WEBSITE_BUILDER;
-      if (!builderNamespace) return Promise.reject(new Error(isApp ? "App Builder binding is not configured." : "Website Builder binding is not configured."));
+      const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+      const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
+      if (!builderNamespace) return Promise.reject(new Error(builderKind === "app_builder" ? "App Builder binding is not configured." : "Website Builder binding is not configured."));
       return callAgent(builderNamespace, actorName, {
         latestUserMessage: prompt,
         recentHistory: recentHistory.slice(-2),
@@ -124,7 +147,7 @@ export async function onRequestPost({ request, env }) {
             ? "Implement the application in this approved blueprint. Generate complete files for a secure core user journey, including server-side authorization, validation, data access and tests where relevant. Do not claim execution or deployment."
             : "Implement the responsive website in this approved blueprint. Generate complete semantic HTML, CSS, accessible interactions and SEO metadata. Do not invent backend behavior or claim execution or deployment."
         }).slice(0, 7000)
-      }).then((result) => ({ ...result, builder_agent: isApp ? "app_builder" : "website_builder" }));
+      }).then((result) => ({ ...result, builder_agent: builderKind }));
     })()
   ]);
 
@@ -135,19 +158,8 @@ export async function onRequestPost({ request, env }) {
   const codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
   const codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
-  const seenPaths = new Set();
-  const files = rawFiles.slice(0, 20).filter((file) => {
-    const path = typeof file?.path === "string" ? file.path.trim() : "";
-    const content = typeof file?.content === "string" ? file.content : "";
-    if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\\\") ||
-        path.split("/").some((part) => !part || part === "." || part === "..") ||
-        /(^|\\/)\.env(?:$|\\.)|(^|\\/)secrets?\\./i.test(path) ||
-        !content || content.length > 30000 || seenPaths.has(path)) return false;
-    seenPaths.add(path);
-    return true;
-  });
-  const totalFileChars = files.reduce((sum, file) => sum + file.content.length, 0);
-  const boundedFiles = totalFileChars <= 120000 ? files : [];
+  const fileValidation = validateBuilderFiles(rawFiles);
+  const boundedFiles = fileValidation.files;
   const ready = qualityReview?.verdict === "pass" && !!codeGeneration && boundedFiles.length > 0;
 
   return json({
@@ -169,7 +181,7 @@ export async function onRequestPost({ request, env }) {
     } : null,
     code_generation_error: codeError,
     ready_for_review: ready,
-    file_validation: { accepted: boundedFiles.length, rejected: Math.max(0, rawFiles.length - boundedFiles.length), total_characters: totalFileChars },
+    file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
     files_saved: false,
     tests_executed: false,
     deployed: false,
