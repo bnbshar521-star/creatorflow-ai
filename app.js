@@ -1089,6 +1089,8 @@
     const latest = [...history].reverse().find((m) => m.role === "user");
     const text = String(latest?.content || "").toLowerCase();
     const rules = [
+      ["app_builder", /(?:build|create|develop|make|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور).{0,70}(?:app|application|software|saas|dashboard|تطبيق|برنامج|منصة|لوحة تحكم)/i],
+      ["website_builder", /(?:build|create|make|design|develop|launch|implement|ابني|ابنِ|أنشئ|انشئ|اعمل|صمم|صمّم|طور|طوّر).{0,70}(?:website|web site|site|landing page|موقع|صفحة ويب|صفحة هبوط)/i],
       ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/],
       ["shortform", /(tiktok|reels|shorts|short.form|15.second|30.second|تيك.?توك|ريلز|شورتس|فيديو قصير)/],
       ["social", /(grow|followers|engagement|views|reach|algorithm|نمو|متابعين|مشاهدات|تفاعل|انتشار)/],
@@ -1241,6 +1243,46 @@
       throw new Error(settings.lang === "ar"
         ? "سجّل الدخول بحساب Google أولاً حتى تستخدم CreatorFlow AI."
         : "Please sign in with Google before using CreatorFlow AI.");
+    }
+
+    const latestUserText = [...history].reverse().find((item) => item.role === "user")?.content || "";
+    const buildKind = detectTaskAgent(history);
+    const explicitBuildRequest = /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم).{0,90}(?:website|web site|site|landing page|app|application|software|saas|dashboard|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم)|(?:website|web site|app|application|software|saas|dashboard|موقع|تطبيق|برنامج|منصة).{0,90}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(latestUserText);
+    if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
+      if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
+      const projectBrief = latestUserText.slice(0, 12000);
+      const buildResponse = await fetch("/api/build-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
+        body: JSON.stringify({
+          prompt: projectBrief,
+          projectContext: projects.find((item) => item.id === getActive()?.projectId)?.brief || "",
+          recentHistory: history.slice(-6).map((item) => ({ role: item.role, content: String(item.content || "").slice(0, 900) })),
+          conversationId: "chat-" + String(getActive()?.id || "default").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 80)
+        }),
+        signal: abortController.signal
+      });
+      const buildData = await buildResponse.json().catch(() => ({}));
+      if (!buildResponse.ok) throw new Error(buildData.error || (settings.lang === "ar" ? "تعذر تشغيل وكيل البناء." : "The Builder could not start."));
+      const generatedFiles = buildData.code_generation?.files;
+      if (!Array.isArray(generatedFiles) || !generatedFiles.length) {
+        throw new Error(buildData.code_generation_error || (settings.lang === "ar" ? "لم يُنتج الوكيل ملفات قابلة للحفظ." : "The Builder did not return files that can be saved."));
+      }
+      if (onChunk) onChunk(settings.lang === "ar" ? "تم إنشاء الملفات. أحفظ المشروع الآن..." : "Source files generated. Saving your project…");
+      const projectName = projectBrief.replace(/\s+/g, " ").slice(0, 54) || (settings.lang === "ar" ? "مشروعي الجديد" : "New project");
+      const saveResponse = await fetch("/api/project-files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
+        body: JSON.stringify({ name: projectName, brief: projectBrief, files: generatedFiles }),
+        signal: abortController.signal
+      });
+      const saveData = await saveResponse.json().catch(() => ({}));
+      if (!saveResponse.ok || !saveData.project?.id) throw new Error(saveData.error || (settings.lang === "ar" ? "تعذر حفظ ملفات المشروع." : "The generated files could not be saved."));
+      const workspaceUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id);
+      const reviewPassed = buildData.ready_for_review === true;
+      return settings.lang === "ar"
+        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\nملاحظة: تم حفظ الملفات، لكن تشغيل الخادم الخلفي والنشر الفعلي يحتاجان إعداداً إضافياً."
+        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\nNote: Source files are saved; backend execution and production deployment require additional setup.";
     }
 
     const res = await fetch(endpoint, {
