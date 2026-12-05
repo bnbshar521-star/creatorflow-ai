@@ -25,7 +25,7 @@ export async function onRequestOptions({ request }) {
 }
 
 export function detectBuilderKind(prompt, projectType = "") {
-  return /mobile app|native app|web app|web application|software|saas|dashboard|backend|database|api|تطبيق|برنامج|منصة|لوحة تحكم/i.test(String(prompt || "")) ||
+  return /mobile app|native app|web app|web application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم/i.test(String(prompt || "")) ||
     /app|software|saas|dashboard/i.test(String(projectType || "")) ? "app_builder" : "website_builder";
 }
 
@@ -45,7 +45,7 @@ export function validateBuilderFiles(rawFiles) {
   });
   const totalCharacters = accepted.reduce((sum, file) => sum + file.content.length, 0);
   const files = totalCharacters <= 120000 ? accepted : [];
-  return { files, rejected: Math.max(0, candidates.length - files.length), totalCharacters };
+  return { files, rejected: Math.max(0, (Array.isArray(rawFiles) ? rawFiles.length : 0) - files.length), totalCharacters };
 }
 
 async function callAgent(namespace, actorName, payload) {
