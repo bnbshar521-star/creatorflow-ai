@@ -143,7 +143,7 @@ export async function onRequestPost({ request, env }) {
         conversationMemory: projectContext.slice(0, 700),
         draftReply: JSON.stringify({
           approved_architecture_blueprint: blueprint,
-          instruction: isApp
+          instruction: builderKind === "app_builder"
             ? "Implement the application in this approved blueprint. Generate complete files for a secure core user journey, including server-side authorization, validation, data access and tests where relevant. Do not claim execution or deployment."
             : "Implement the responsive website in this approved blueprint. Generate complete semantic HTML, CSS, accessible interactions and SEO metadata. Do not invent backend behavior or claim execution or deployment."
         }).slice(0, 7000)
