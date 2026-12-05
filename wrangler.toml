@@ -108,3 +108,8 @@ script_name = "creatorflow-agent-orchestrator"
 name = "TASK_EXECUTOR"
 class_name = "TaskExecutionAgent"
 script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "BUILD_TASKS"
+class_name = "BuilderTaskAgent"
+script_name = "creatorflow-agent-orchestrator"
