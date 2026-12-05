@@ -483,6 +483,8 @@ export async function onRequestPost({ request, env }) {
   // Route specialist disciplines to their own private Durable Object agent.
   if (env.OSS_ONLY !== "true" && !imagePrompt) {
     const specialistBindings = {
+      file_analysis: ["FILE_ANALYZER", "file_analysis"],
+      character: ["CHARACTER_AGENT", "character_continuity"],
       website_builder: ["WEBSITE_BUILDER", "website_builder"],
       app_builder: ["APP_BUILDER", "app_builder"],
       data_analysis: ["DATA_ANALYST", "data_analyst"],
@@ -515,10 +517,45 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  // Persist resumable checkpoints for complex work. This agent coordinates; it does not perform external actions.
+  if (env.OSS_ONLY !== "true" && taskPlan.status === "ready" && env.TASK_EXECUTOR) {
+    const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+    const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+    try {
+      const checkpointOutcome = await callIndependentAgent(env.TASK_EXECUTOR, verifiedUser.id + ":" + conversationId, {
+        latestUserMessage,
+        recentHistory: safeMessages.slice(-8),
+        conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : "",
+        reviewFindings: JSON.stringify(taskPlan).slice(0, 3500)
+      });
+      independentAgents.results.long_task_checkpoints = checkpointOutcome;
+      independentAgents.used.push("task_execution");
+    } catch {
+      independentAgents.results.long_task_checkpoints = { status: "unavailable" };
+    }
+  }
+
   try {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
+      if (env.OSS_ONLY !== "true" && env.IMAGE_PROMPT_AGENT) {
+        try {
+          const optimized = await callIndependentAgent(env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
+            latestUserMessage,
+            draftReply: imagePrompt,
+            recentHistory: safeMessages.slice(-4)
+          });
+          const optimizedPrompt = optimized?.result?.optimized_prompt;
+          if (typeof optimizedPrompt === "string" && optimizedPrompt.trim()) {
+            imagePrompt = optimizedPrompt.trim().slice(0, 1800);
+            independentAgents.results.image_prompt = optimized;
+            independentAgents.used.push("image_prompt");
+          }
+        } catch {
+          independentAgents.results.image_prompt = { status: "unavailable" };
+        }
+      }
       let imageResult;
       if (hasComfyUI(env)) {
         imageResult = await runComfyUIImage(env, imagePrompt);
