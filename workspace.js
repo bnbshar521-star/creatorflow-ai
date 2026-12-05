@@ -153,7 +153,7 @@
     html = html.replace(/<base\b[^>]*>/gi, "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
     const css = files.filter(f => /\.css$/i.test(f.path)).map(f => f.content).join("\n\n");
     const scripts = files.filter(f => /(^|\/)(app|main|script)\.js$/i.test(f.path) && !/\b(import|export)\s/m.test(f.content)).map(f => f.content).join("\n;\n");
-    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob: https:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; frame-src \'none\'; object-src \'none\'; form-action \'none\'; base-uri \'none\'">';
+    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; frame-src \'none\'; object-src \'none\'; form-action \'none\'; base-uri \'none\'">';
     const style = css ? "<style>" + css.replace(/<\/style/gi, "<\\/style") + "</style>" : "";
     const script = scripts ? "<script>" + scripts.replace(/<\/script/gi, "<\\/script") + "<\\/script>" : "";
     if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, match => match + csp + style);
