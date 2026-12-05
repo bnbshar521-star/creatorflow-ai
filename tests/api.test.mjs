@@ -92,7 +92,9 @@ test("intent router selects the dedicated website and application builders", () 
   assert.equal(detectAgent("Build a mobile app with user accounts and a database"), "app_builder");
   assert.equal(detectAgent("Build a full-stack e-commerce store with cart, checkout, orders, and admin dashboard"), "app_builder");
   assert.equal(detectAgent("Create an online store with inventory management"), "app_builder");
+  assert.equal(detectAgent("أنشئ متجر إلكتروني لبيع الهواتف مع سلة مشتريات ولوحة تحكم"), "app_builder");
   assert.equal(detectAgent("Create an e-commerce marketing strategy"), "ecommerce");
+  assert.equal(detectAgent("اكتب وصف منتج وخطة تسويق لمتجر إلكتروني"), "ecommerce");
 });
 
 test("intent router selects the file analyst for attached text files", () => {
@@ -114,6 +116,7 @@ test("Builder chooses the dedicated app or website specialist", () => {
   assert.equal(detectBuilderKind("Build a website for my shop", "web_application"), "website_builder");
   assert.equal(detectBuilderKind("Build a full-stack e-commerce store with authentication, cart, checkout, orders, and admin dashboard"), "app_builder");
   assert.equal(detectBuilderKind("Create an online store with inventory and order management"), "app_builder");
+  assert.equal(detectBuilderKind("أنشئ متجر إلكتروني لبيع الهواتف"), "app_builder");
   assert.equal(detectBuilderKind("Create a simple landing page for my shop"), "website_builder");
 });
 
