@@ -518,7 +518,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Persist resumable checkpoints for complex work. This agent coordinates; it does not perform external actions.
-  if (env.OSS_ONLY !== "true" && taskPlan.status === "ready" && env.TASK_EXECUTOR) {
+  if (env.OSS_ONLY !== "true" && ["ready", "builder_blueprint_ready"].includes(taskPlan.status) && env.TASK_EXECUTOR) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     try {
@@ -628,13 +628,13 @@ export async function onRequestPost({ request, env }) {
             independentAgents.used.length
               ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(Object.fromEntries(Object.entries(independentAgents.results).filter(([key]) => !key.startsWith("builder_")))).slice(0, 4500)
               : "",
-            selectedAgent === "builder" && independentAgents.results.builder_architecture?.result
+            ["builder", "website_builder", "app_builder"].includes(selectedAgent) && independentAgents.results.builder_architecture?.result
               ? "BUILDER ARCHITECTURE BLUEPRINT: " + JSON.stringify(independentAgents.results.builder_architecture.result).slice(0, 5000)
               : "",
-            selectedAgent === "builder" && independentAgents.results.builder_quality?.result
+            ["builder", "website_builder", "app_builder"].includes(selectedAgent) && independentAgents.results.builder_quality?.result
               ? "BUILDER QUALITY REVIEW: " + JSON.stringify(independentAgents.results.builder_quality.result).slice(0, 3000)
               : "",
-            selectedAgent === "builder" && independentAgents.results.builder_code?.result
+            ["builder", "website_builder", "app_builder"].includes(selectedAgent) && independentAgents.results.builder_code?.result
               ? "BUILDER CODE GENERATION OUTPUT: " + JSON.stringify(independentAgents.results.builder_code.result).slice(0, 10000) + "\\nPresent generated files with their exact paths and code fences. Do not claim files were saved, tests were executed, or deployment occurred."
               : "",
             "You are the central response model. Separate message-analysis and intent agents may have been invoked; do not claim any other agent, image/video generator, browser, code runner, or external service was used unless it actually was.",
@@ -737,7 +737,7 @@ export async function onRequestPost({ request, env }) {
     const result = await runTextModel(env, {
       messages: modelMessages,
       temperature: 0.25,
-      max_tokens: selectedAgent === "builder" ? 4000 : 1600,
+      max_tokens: ["builder", "website_builder", "app_builder"].includes(selectedAgent) ? 4000 : 1600,
       chat_template_kwargs: { enable_thinking: false }
     });
 
