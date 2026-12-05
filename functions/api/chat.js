@@ -1,3 +1,4 @@
+import { hasComfyUI, runComfyUIImage } from "../lib/comfyui-runtime.js";
 import { getTextModelName, hasTextModel, runTextModel } from "../lib/open-source-runtime.js";
 // CreatorFlow AI — authenticated chat endpoint with server-side specialist routing.
 // Routing selects an expert brief for the central model; it does not pretend to call separate services.
@@ -271,7 +272,7 @@ export async function onRequestPost({ request, env }) {
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
-  const hasIndependentAgentBindings = env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
+  const hasIndependentAgentBindings = env.OSS_ONLY !== "true" && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
   if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage) && !fastConversationalTurn) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
@@ -360,7 +361,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
-  if (selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+  if (env.OSS_ONLY !== "true" && selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
@@ -437,30 +438,34 @@ export async function onRequestPost({ request, env }) {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
-      // Use the full supported step budget for better detail and prompt adherence.
-      const imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt: imagePrompt,
-        steps: 8
-      });
-      if (!imageResult?.image || typeof imageResult.image !== "string") {
-        throw new Error("The image model returned no image.");
+      let imageResult;
+      if (hasComfyUI(env)) {
+        imageResult = await runComfyUIImage(env, imagePrompt);
+      } else if (env.OSS_ONLY === "true") {
+        throw new Error("OSS_ONLY is enabled, but ComfyUI is not configured.");
+      } else if (env.AI && typeof env.AI.run === "function") {
+        imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt, steps: 8 });
+      } else {
+        throw new Error("No image generation provider is configured.");
       }
-      const imageReply = "تم إنشاء الصورة بنجاح باستخدام FLUX.1 schnell.\n\n[[CF_IMAGE:" + imageResult.image + "]]";
+      if (!imageResult?.image || typeof imageResult.image !== "string") throw new Error("The image model returned no image.");
+      const imageModel = imageResult.model || "ComfyUI self-hosted workflow";
+      const imageReply = "تم إنشاء الصورة بنجاح باستخدام " + imageModel + ".\n\n[[CF_IMAGE:" + imageResult.image + "]]";
       if (task?.id) {
         await callTaskRpc(env, "transition_agent_task", {
           p_task_id: task.id,
           p_expected_status: "running",
           p_new_status: "completed",
-          p_result: { model: "@cf/black-forest-labs/flux-1-schnell", routed_to: "image_generator", output: "image", agents_used: independentAgents.used },
+          p_result: { model: imageModel, routed_to: "image_generator", output: "image", agents_used: independentAgents.used },
           p_error_message: null
         });
       }
       return json({
         reply: imageReply,
-        model: "@cf/black-forest-labs/flux-1-schnell",
+        model: imageModel,
         role: "tool_executor",
         routed_to: "image_generator",
-        tool_execution: { action: "generate_image", status: "completed", model: "FLUX.1 schnell" },
+        tool_execution: { action: "generate_image", status: "completed", model: imageModel, provider: imageResult.provider || "cloudflare" },
         task_id: task?.id || null,
         task_tracking: task?.id ? "enabled" : "not_configured",
         agents_used: independentAgents.used
