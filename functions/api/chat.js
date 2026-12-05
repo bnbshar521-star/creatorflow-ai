@@ -232,7 +232,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
-  const fastConversationalTurn = body?.stream === true && !env.OLLAMA_BASE_URL && !!env.AI && !imagePrompt && !String(body?.researchContext || "").trim() &&
+  const fastConversationalTurn = body?.stream === true && !imagePrompt && !String(body?.researchContext || "").trim() &&
     !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
   let task = null;
@@ -525,7 +525,7 @@ export async function onRequestPost({ request, env }) {
         ...safeMessages
       ];
 
-    if (fastConversationalTurn) {
+    if (fastConversationalTurn && !env.OLLAMA_BASE_URL && env.AI) {
       const modelStream = await env.AI.run(MODEL, {
         messages: modelMessages,
         temperature: 0.45,
