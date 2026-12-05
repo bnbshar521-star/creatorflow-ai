@@ -1,0 +1,44 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: creatorflow-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: 10m
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    security_opt:
+      - no-new-privileges:true
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: creatorflow-qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    security_opt:
+      - no-new-privileges:true
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: creatorflow-searxng
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in open-source/.env}
+      SEARXNG_BASE_URL: http://localhost:8080/
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - searxng_data:/etc/searxng
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  ollama_data:
+  qdrant_data:
+  searxng_data:
