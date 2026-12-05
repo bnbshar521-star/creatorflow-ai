@@ -1093,9 +1093,11 @@
     }
     const latest = [...history].reverse().find((m) => m.role === "user");
     const text = String(latest?.content || "").toLowerCase();
+    // Route commerce creation to the App Builder, but keep marketing/copy requests in the e-commerce specialist.
+    const commerceBuildIntent = /(?:build|create|develop|make|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|بدي|اريد|أريد|i want).{0,120}(?:e.?commerce|online store|shopping cart|checkout|inventory|order management|store|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(text);
+    const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(text);
+    if (commerceBuildIntent && !commerceStrategyIntent) return "app_builder";
     const rules = [
-      // A request to build an online store is an application build, not an e-commerce marketing task.
-      ["app_builder", /(?:build|create|develop|make|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|بدي|اريد|أريد|i want).{0,120}(?:e.?commerce|online store|shopping cart|checkout|inventory|order management|store|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i],
       ["app_builder", /(?:build|create|develop|make|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|بدي|اريد|أريد|i want).{0,70}(?:app|application|software|saas|dashboard|تطبيق|برنامج|منصة|لوحة تحكم)/i],
       ["website_builder", /(?:build|create|make|design|develop|launch|implement|ابني|ابنِ|أنشئ|انشئ|اعمل|صمم|صمّم|طور|طوّر|بدي|اريد|أريد|i want).{0,70}(?:website|web site|site|landing page|موقع|صفحة ويب|صفحة هبوط)/i],
       ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/],
