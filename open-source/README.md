@@ -4,6 +4,7 @@ This directory documents the self-hosted runtime that CreatorFlow can connect to
 
 ## Current integration in this branch
 - Text model: Ollama /api/chat adapter in functions/lib/open-source-runtime.js.
+- Image generation: ComfyUI API adapter in functions/lib/comfyui-runtime.js. Configure COMFYUI_BASE_URL and COMFYUI_WORKFLOW_JSON; the example API workflow is open-source/comfyui-workflow.example.json.
 - Default model: qwen3:8b (override with OLLAMA_MODEL).
 - Strict OSS mode: set OSS_ONLY=true. In this mode chat will not fall back to managed Workers AI.
 - Configure OLLAMA_BASE_URL as an HTTPS endpoint reachable from Cloudflare Pages. A private laptop service is not reachable from Pages without a properly secured private connection or tunnel.
@@ -19,7 +20,7 @@ open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind t
 6. Do not expose Ollama, Qdrant, or SearXNG directly to the public internet.
 
 ## Planned adapters (not yet connected)
-- Images: ComfyUI API workflow adapter.
+- Images: the ComfyUI API adapter is implemented; a self-hosted ComfyUI server, model checkpoint, and workflow configuration are still required.
 - Coding/build execution: OpenHands in a separate isolated sandbox. Never mount a production host filesystem or unrestricted Docker socket into a public customer-facing agent.
 - Speech-to-text: Whisper.
 - Long-running jobs: durable queue and worker process.
@@ -32,3 +33,6 @@ External projects and model weights retain their own licenses and terms. Check t
 
 ## Resource reality
 Self-hosting avoids per-request vendor API charges, but not hardware, electricity, bandwidth, storage, maintenance, or capacity costs. Do not advertise unlimited usage until concurrency and resource budgets have been load-tested.
+## ComfyUI configuration
+
+Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and COMFYUI_WORKFLOW_JSON to the contents of open-source/comfyui-workflow.example.json after replacing YOUR_MODEL_CHECKPOINT.safetensors with a checkpoint installed on your ComfyUI server. The workflow must keep the {{PROMPT}} placeholder. Optional COMFYUI_API_TOKEN or Cloudflare Access service-token variables can protect a reverse-proxy endpoint. Do not publish an unauthenticated ComfyUI server.
