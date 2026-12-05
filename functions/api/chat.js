@@ -93,7 +93,7 @@ const AGENTS = {
 function detectAgent(text) {
   const value = String(text || "").toLowerCase();
   const rules = [
-    ["file_analysis", /---\\s*Attached file:|(?:analyze|summarize|extract).*\\b(?:file|document|spreadsheet|csv|json|pdf)\\b|(?:حلل|لخص|استخرج).*\\b(?:الملف|المستند|الجدول)/i],
+    ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
     ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
     ["app_builder", /(mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي)/i],
     ["website_builder", /(website|web site|landing page|portfolio site|موقع|مواقع|صفحة هبوط|موقع إلكتروني|موقع الكتروني|صفحة ويب)/i],
