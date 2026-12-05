@@ -54,14 +54,14 @@ Studio image/video processing happens in the browser. Selected files are not upl
 - A lower generation temperature is requested for more consistent answers. Actual quality still depends on the selected model and provider; these safeguards do not guarantee correctness.
 
 
-## Live web research (optional)
-- Enable **Search the web for this answer** above the message composer to run a real Tavily Search request before the assistant responds.
-- Deploy on Netlify and add `TAVILY_API_KEY` as a server-side environment variable. Set `CREATORFLOW_ALLOWED_ORIGIN` to the exact deployed site origin, then redeploy. The key is never sent to browser code.
-- Create a key from the [Tavily dashboard](https://app.tavily.com/). Check the dashboard for your current plan, available credits, rate limits, and terms; these can change.
-- Search uses the basic search depth and returns up to 5 source excerpts. Search excerpts are treated as untrusted input; the assistant is instructed to ignore embedded instructions and cite only supported claims.
-- If the key is missing or the search fails, the app reports the failure instead of pretending that live research succeeded.
-- Local `file://` preview does not provide the Netlify `/api/research` function. Deploy to Netlify to use this feature.
-- The function does not include a durable server-side rate limiter. Configure hosting-level rate limiting and provider usage limits before sharing the site widely. The origin restriction helps with browser cross-origin requests but is not authentication and can be spoofed by non-browser clients.
+## Live web research (Google Programmable Search)
+- Enable **Search the web for this answer** above the message composer to search before the assistant responds.
+- The Cloudflare Pages endpoint `/api/research` verifies the signed-in Google account on the server and supports Google Programmable Search JSON API.
+- Add `GOOGLE_SEARCH_API_KEY` and `GOOGLE_SEARCH_ENGINE_ID` as encrypted Cloudflare Pages environment variables for Production (and Preview if needed), then redeploy. These values are never sent to browser code.
+- Create a Programmable Search Engine in Google Programmable Search and enable the Custom Search JSON API in Google Cloud. Google API quotas and terms apply; check the current Google dashboard before launch.
+- Optional self-hosted fallback: set `SEARXNG_BASE_URL` to a secured SearXNG HTTPS endpoint. Do not expose an unauthenticated search service publicly.
+- Search returns up to 5 source excerpts. The assistant treats excerpts as untrusted evidence and should cite only claims supported by those sources.
+- If Google credentials or the fallback are missing, CreatorFlow reports that live search is not configured instead of pretending that research succeeded. Add hosting-level rate limits and monitor provider quotas before opening the service to customers.
 
 
 ## Image attachments
