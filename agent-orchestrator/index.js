@@ -255,18 +255,50 @@ export class DeveloperAgent extends DurableObject {
 }
 
 export class TaskExecutionAgent extends DurableObject {
-  fetch(request) {
-    return runAgent(this.ctx, this.env, request, {
+  async fetch(request) {
+    if (request.method !== "POST") {
+      return Response.json({ error: "Method not allowed." }, { status: 405 });
+    }
+    let input;
+    try { input = await request.clone().json(); }
+    catch { return Response.json({ error: "Invalid JSON." }, { status: 400 }); }
+
+    // Each actor is scoped to one signed-in user and conversation. Preserve the
+    // latest checkpoint plan so later requests can continue from saved context.
+    const previous = await this.ctx.storage.get("latest_task_checkpoints");
+    if (previous && typeof previous === "object") {
+      const savedContext = "Previously saved checkpoint state (reference only; verify against the user's latest request): " + JSON.stringify(previous).slice(0, 5000);
+      input.reviewFindings = [String(input.reviewFindings || ""), savedContext].filter(Boolean).join("\\n").slice(0, 4000);
+    }
+
+    const forwarded = new Request(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: JSON.stringify(input)
+    });
+    const response = await runAgent(this.ctx, this.env, forwarded, {
       name: "task_execution",
       maxTokens: 950,
       systemPrompt: [
         "You are CreatorFlow AI's Long Task Coordinator.",
         "Turn a supplied plan into a resumable execution checklist with checkpoints, dependencies, verification criteria, and approval gates.",
+        "Use previously saved checkpoint state to preserve continuity, but reconcile it with the user's latest request and never invent completion evidence.",
         "You do not execute external actions or tools. Never mark work completed unless the input explicitly contains verified completion evidence. Default all new steps to queued.",
         "Require explicit user approval before consequential actions such as publishing, deleting, spending money, sending messages, or changing production systems.",
         "Return JSON keys: task_title, checkpoints (array of objects with id, title, depends_on, verification, status=queued), next_checkpoint, approval_required (boolean), approval_reason, estimated_complexity (low|medium|high), blockers (array), resume_summary."
       ].join(" ")
     });
+
+    try {
+      const result = await response.clone().json();
+      if (result?.status === "completed" && result.result && typeof result.result === "object") {
+        await this.ctx.storage.put("latest_task_checkpoints", {
+          ...result.result,
+          saved_at: new Date().toISOString()
+        });
+      }
+    } catch {}
+    return response;
   }
 }
 
