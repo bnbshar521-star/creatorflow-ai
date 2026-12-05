@@ -138,20 +138,24 @@ Workers AI includes 10,000 Neurons per day on the Free plan. Free-plan requests 
 - Image prompts are limited to 1,800 characters. Uploaded still images and video files used by the local tools stay in the browser; generated images are returned from the authenticated server endpoint and are not automatically stored in cloud projects.
 
 
-## Website & App Builder — first backend stage
+## Website & App Builder — architecture and code-generation stages
 
-CreatorFlow now includes a dedicated Builder architecture path for website and application requests:
+Website and application requests are routed through a dedicated Builder pipeline:
 
-- `BuilderArchitectAgent` converts the request and conversation context into a structured implementation blueprint: routes, UI components, design system, data model, API contracts, workflows, security, accessibility, responsive behavior, and acceptance tests.
-- `BuilderQualityAgent` independently reviews the blueprint for missing requirements, contradictions, security gaps, and test coverage.
-- The authenticated chat route detects website/app requests and passes the reviewed blueprint to the central assistant as implementation context.
-- An authenticated `POST /api/build-plan` endpoint is also available for a future dedicated Builder workspace. It returns the blueprint and review separately.
+- `BuilderArchitectAgent` creates a structured blueprint covering routes, components, design system, data model, API contracts, workflows, security, accessibility, responsive behavior, and acceptance tests.
+- `BuilderQualityAgent` independently checks the blueprint for missing requirements, contradictions, security gaps, and test coverage.
+- The deployed `DeveloperAgent` generates a coherent first implementation as structured source files, setup instructions, acceptance criteria, and tests.
+- The authenticated chat route sends website/app requests through these agents and gives the central assistant the generated files to present with their paths.
+- The authenticated `POST /api/build-plan` endpoint returns the blueprint, quality review, and generated source files as JSON.
 
-### Deployment requirements
+### Current boundaries
 
-1. Deploy the separate Durable Object Worker from `agent-orchestrator/` using `wrangler deploy --config agent-orchestrator/wrangler.toml`.
-2. Confirm the Worker deployment includes the `v3` SQLite Durable Object migration for `BuilderArchitectAgent` and `BuilderQualityAgent`.
-3. Deploy the Pages project so the new `BUILDER_ARCHITECT` and `BUILDER_QUALITY` cross-script bindings in the root `wrangler.toml` are applied.
-4. Test a website request and verify that the response metadata lists `builder_architect` and `builder_quality` under `agents_used`.
+The Builder can generate source-code content, but it does not yet write those files into a persistent per-user project, execute arbitrary project builds, provide a live preview/sandbox, run browser-based end-to-end tests, or publish a generated app. The API explicitly reports that files are not saved, tests are not executed, and deployment has not occurred. These require separate workspace, sandbox, and deployment stages with authorization and resource limits.
 
-This is the architecture/planning and quality-review stage, not yet a complete autonomous code-generation, live preview, repository-write, or deployment pipeline. Those stages must be implemented and tested separately. The agents use the existing Cloudflare Workers AI binding and therefore remain subject to model availability, daily quotas, and any applicable usage charges; do not describe the service as unlimited.
+### Deployment and maintenance
+
+- The orchestrator Worker is on Durable Object migration `v6`, including `BuilderArchitectAgent` and `BuilderQualityAgent`.
+- Pages binds the architecture, quality, and Developer agents from `creatorflow-agent-orchestrator`.
+- CI checks JavaScript syntax, required agent bindings, Studio structure, and authenticated API/CORS regression tests.
+- The agents use the existing Cloudflare Workers AI binding. Availability, daily quotas, and applicable charges still apply; never promise unlimited usage.
+
