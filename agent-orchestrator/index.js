@@ -28,7 +28,7 @@ async function runAgent(ctx, env, request, config) {
   try { input = await request.json(); }
   catch { return Response.json({ error: "Invalid JSON." }, { status: 400 }); }
 
-  const latestUserMessage = String(input?.latestUserMessage || "").slice(0, 5000);
+  const latestUserMessage = String(input?.latestUserMessage || "").slice(0, 12000);
   if (!latestUserMessage.trim()) {
     return Response.json({ error: "A latest user message is required." }, { status: 400 });
   }
