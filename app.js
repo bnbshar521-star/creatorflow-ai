@@ -1261,22 +1261,47 @@
     if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
       if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
       const projectBrief = latestUserText.slice(0, 12000);
-      const buildResponse = await fetch("/api/build-plan", {
+      const buildResponse = await fetch("/api/build-task", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
         body: JSON.stringify({
           prompt: projectBrief,
           projectContext: projects.find((item) => item.id === getActive()?.projectId)?.brief || "",
-          recentHistory: history.slice(-6).map((item) => ({ role: item.role, content: String(item.content || "").slice(0, 900) })),
-          conversationId: "chat-" + String(getActive()?.id || "default").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 80)
+          recentHistory: history.slice(-6).map((item) => ({ role: item.role, content: String(item.content || "").slice(0, 900) }))
         }),
         signal: abortController.signal
       });
-      const buildData = await buildResponse.json().catch(() => ({}));
-      if (!buildResponse.ok) throw new Error(buildData.error || (settings.lang === "ar" ? "تعذر تشغيل وكيل البناء." : "The Builder could not start."));
+      const started = await buildResponse.json().catch(() => ({}));
+      if (!buildResponse.ok || !started.task_id) throw new Error(started.error || (settings.lang === "ar" ? "تعذر بدء مهمة البناء." : "The Builder could not start."));
+      let buildData = null;
+      let lastStage = "";
+      const stageLabels = settings.lang === "ar"
+        ? { queued: "تم وضع المهمة في قائمة التنفيذ...", architecture: "إعداد المخطط التقني...", generation: "إنشاء ملفات المشروع...", quality_review: "مراجعة الملفات والجودة...", completed: "اكتمل البناء، جارٍ حفظ الملفات..." }
+        : { queued: "Builder task queued...", architecture: "Preparing the technical blueprint...", generation: "Generating project files...", quality_review: "Reviewing source files and quality...", completed: "Build complete. Saving project files..." };
+      const deadline = Date.now() + 10 * 60 * 1000;
+      while (Date.now() < deadline) {
+        const statusResponse = await fetch("/api/build-task?task_id=" + encodeURIComponent(started.task_id), {
+          method: "GET",
+          headers: { "Authorization": "Bearer " + sessionData.session.access_token },
+          signal: abortController.signal
+        });
+        const statusData = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(statusData.error || (settings.lang === "ar" ? "تعذر متابعة مهمة البناء." : "Could not read Builder task status."));
+        if (statusData.stage !== lastStage) {
+          lastStage = statusData.stage;
+          if (onChunk) onChunk(stageLabels[lastStage] || (settings.lang === "ar" ? "جارٍ تنفيذ المهمة..." : "Working on your project..."));
+        }
+        if (statusData.status === "failed") throw new Error(statusData.error || (settings.lang === "ar" ? "فشلت مهمة البناء." : "The Builder task failed."));
+        if (statusData.status === "completed" && statusData.result) {
+          buildData = statusData.result;
+          break;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1800));
+      }
+      if (!buildData) throw new Error(settings.lang === "ar" ? "المهمة ما زالت قيد التنفيذ. أعد فتح المحادثة وحاول متابعة المشروع بعد قليل." : "The task is still running. Check the project again shortly.");
       const generatedFiles = buildData.code_generation?.files;
       if (!Array.isArray(generatedFiles) || !generatedFiles.length) {
-        throw new Error(buildData.code_generation_error || (settings.lang === "ar" ? "لم يُنتج الوكيل ملفات قابلة للحفظ." : "The Builder did not return files that can be saved."));
+        throw new Error(settings.lang === "ar" ? "لم يُنتج الوكيل ملفات قابلة للحفظ." : "The Builder did not return files that can be saved.");
       }
       if (onChunk) onChunk(settings.lang === "ar" ? "تم إنشاء الملفات. أحفظ المشروع الآن..." : "Source files generated. Saving your project…");
       const projectName = projectBrief.replace(/\s+/g, " ").slice(0, 54) || (settings.lang === "ar" ? "مشروعي الجديد" : "New project");
