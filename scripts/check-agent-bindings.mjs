@@ -12,7 +12,14 @@ const required = [
   ["QUALITY_CONTROLLER", "QualityControllerAgent"],
   ["BUILDER_ARCHITECT", "BuilderArchitectAgent"],
   ["BUILDER_QUALITY", "BuilderQualityAgent"],
-  ["DEVELOPER_AGENT", "DeveloperAgent"]
+  ["DEVELOPER_AGENT", "DeveloperAgent"],
+  ["WEBSITE_BUILDER", "WebsiteBuilderAgent"],
+  ["APP_BUILDER", "AppBuilderAgent"],
+  ["DATA_ANALYST", "DataAnalysisAgent"],
+  ["DESIGN_AGENT", "DesignAgent"],
+  ["AUDIO_SPEECH_AGENT", "AudioSpeechAgent"],
+  ["VIDEO_AGENT", "VideoAgent"],
+  ["MARKETING_AGENT", "MarketingAgent"]
 ];
 for (const [binding, className] of required) {
   const bindingBlock = new RegExp('name\\s*=\\s*"' + binding + '"[\\s\\S]{0,120}?class_name\\s*=\\s*"' + className + '"[\\s\\S]{0,100}?script_name\\s*=\\s*"creatorflow-agent-orchestrator"');
