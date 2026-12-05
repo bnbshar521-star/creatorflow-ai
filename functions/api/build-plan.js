@@ -167,8 +167,42 @@ export async function onRequestPost({ request, env }) {
     verdict: "unavailable",
     issues: ["The independent Builder blueprint review could not complete."]
   };
-  const codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
-  const codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
+  let codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
+  let codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
+
+  // Large briefs can exhaust the first generation response before it emits
+  // the required files array. Retry once with a compact, file-first vertical
+  // slice instead of returning a successful HTTP response with no saveable files.
+  if (!Array.isArray(codeGeneration?.files) || codeGeneration.files.length === 0) {
+    const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+    const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
+    try {
+      const retry = await callAgent(builderNamespace, actorName, {
+        latestUserMessage: prompt.slice(0, 5000),
+        recentHistory: [],
+        conversationMemory: "",
+        draftReply: JSON.stringify({
+          blueprint: {
+            project_type: blueprint.project_type,
+            stack: blueprint.stack,
+            requirements: (blueprint.requirements || []).slice(0, 8),
+            pages: (blueprint.pages || []).slice(0, 5),
+            security_requirements: (blueprint.security_requirements || []).slice(0, 5)
+          },
+          instruction: "RETRY: The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. For an online store, prioritize the storefront, styles, client interactions, Supabase migration/schema, and secure server API/auth checks. Do not return a plan instead of files. Do not claim code was executed or deployed."
+        }).slice(0, 5000)
+      });
+      if (Array.isArray(retry.result?.files) && retry.result.files.length) {
+        codeGeneration = retry.result;
+        codeError = null;
+      } else if (!codeError) {
+        codeError = "The Builder retry completed but still returned no source files.";
+      }
+    } catch (retryError) {
+      codeError = [codeError, String(retryError?.message || "Code generation retry failed.")].filter(Boolean).join(" | ").slice(0, 400);
+    }
+  }
+
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
   const boundedFiles = fileValidation.files;
