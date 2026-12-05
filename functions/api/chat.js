@@ -313,20 +313,33 @@ export async function onRequestPost({ request, env }) {
     const analysisResult = analysisOutcome.status === "fulfilled" ? analysisOutcome.value.result : null;
     if (shouldCreateTaskPlan(routingContext || latestUserMessage, analysisResult)) {
       try {
-        const planResult = await env.AI.run(MODEL, {
-          messages: [
-            { role: "system", content: [
-              "You are CreatorFlow AI Task Planning Agent.",
-              "Turn the actual user goal and conversation context into a concise execution plan before the central assistant responds.",
-              "Do not execute tasks, claim tools are available, or invent integrations. Identify capabilities that are not connected.",
-              "Break work into 2 to 7 ordered practical steps. Include dependencies, required capabilities, risks, and essential clarification.",
-              "Return ONLY valid JSON with keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
-            ].join(" ") },
-            { role: "user", content: JSON.stringify({ latestUserMessage, recentHistory: safeMessages.slice(-8), conversationMemory: agentPayload.conversationMemory }).slice(0, 9000) }
-          ],
-          temperature: 0.1, max_tokens: 850, chat_template_kwargs: { enable_thinking: false }
-        });
-        const rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
+        let rawPlan = "";
+        if (env.TASK_PLANNER) {
+          const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, `${verifiedUser.id}:${conversationId}:planner`, {
+            latestUserMessage,
+            recentHistory: safeMessages.slice(-8),
+            conversationMemory: agentPayload.conversationMemory,
+            researchContext: ""
+          });
+          rawPlan = JSON.stringify(plannerOutcome?.result || "");
+          independentAgents.results.task_planner = plannerOutcome;
+          independentAgents.used.push("task_planner");
+        } else {
+          const planResult = await env.AI.run(MODEL, {
+            messages: [
+              { role: "system", content: [
+                "You are CreatorFlow AI Task Planning Agent.",
+                "Turn the actual user goal and conversation context into a concise execution plan before the central assistant responds.",
+                "Do not execute tasks, claim tools are available, or invent integrations. Identify capabilities that are not connected.",
+                "Break work into 2 to 7 ordered practical steps. Include dependencies, required capabilities, risks, and essential clarification.",
+                "Return ONLY valid JSON with keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
+              ].join(" ") },
+              { role: "user", content: JSON.stringify({ latestUserMessage, recentHistory: safeMessages.slice(-8), conversationMemory: agentPayload.conversationMemory }).slice(0, 9000) }
+            ],
+            temperature: 0.1, max_tokens: 850, chat_template_kwargs: { enable_thinking: false }
+          });
+          rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
+        }
         const parsedPlan = parsePlannerPlan(rawPlan);
         if (parsedPlan && typeof parsedPlan.goal === "string" && Array.isArray(parsedPlan.steps)) {
           taskPlan = {
