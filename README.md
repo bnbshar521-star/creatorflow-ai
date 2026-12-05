@@ -1,11 +1,11 @@
 # CreatorFlow AI
 
-## Live web research
-- Enable **Search the web for this answer** above the message composer to search before the assistant responds.
-- The Cloudflare Pages endpoint `/api/research` verifies the signed-in Google account on the server before searching.
-- Preferred hosted provider: Tavily Search. Add `TAVILY_API_KEY` as an encrypted Cloudflare Pages environment variable (Production, and Preview only if needed), then redeploy. The key is used only server-side and is never sent to browser code.
-- The endpoint requests basic search and up to 5 sources to keep usage predictable. Tavily's free allowance and rate limits can change; check the provider's current terms and usage dashboard. This is not unlimited service.
-- Existing alternatives remain supported: Google Programmable Search using `GOOGLE_SEARCH_API_KEY` plus `GOOGLE_SEARCH_ENGINE_ID`, or a secured self-hosted SearXNG HTTPS endpoint using `SEARXNG_BASE_URL`.
-- Do not expose an unauthenticated search service publicly. Add hosting-level rate limits and monitor provider quotas before opening the service to customers.
-- Search returns up to 5 source excerpts. The assistant treats excerpts as untrusted evidence and should cite only claims supported by those sources.
-- If no provider is configured, CreatorFlow reports that live search is not configured instead of pretending that research succeeded.
+## CreatorFlow Search Engine
+- CreatorFlow now has its own full-text search index backed by Cloudflare D1 and SQLite FTS5. The Pages Functions binding is `SEARCH_DB`.
+- `/api/research` searches the owned index first and returns source URLs and excerpts for the chat assistant. Normal search requests have no application-level daily or per-user counter.
+- `/api/search-index` accepts one public HTTPS HTML page per authenticated Google user and adds it to the index. The indexer checks the site's `robots.txt`, refuses redirects and non-HTML content, limits page size, and stores extracted text only.
+- The index is currently empty when first provisioned. It must be populated with permitted pages before broad searches can return results. This first version is a private, growing index—not a complete copy of the public internet.
+- Search can be offered without a fixed customer-facing daily quota, but infrastructure still has finite capacity and may incur Cloudflare usage costs. Do not advertise literally infinite capacity or promise zero-cost operation.
+- Future crawler work: sitemap discovery, scheduled crawl queues, duplicate canonicalization, refresh policies, language-aware ranking, abuse controls, and monitoring.
+- Optional external fallbacks remain supported only when the owned D1 index is not bound: Tavily, Google Programmable Search, or self-hosted SearXNG. Keep all provider secrets server-side.
+- Search excerpts are untrusted evidence. The assistant should cite only claims supported by returned sources.
