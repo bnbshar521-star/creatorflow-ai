@@ -78,3 +78,28 @@ script_name = "creatorflow-agent-orchestrator"
 name = "MARKETING_AGENT"
 class_name = "MarketingAgent"
 script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "FILE_ANALYZER"
+class_name = "FileAnalysisAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "TASK_PLANNER"
+class_name = "TaskPlanningAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "IMAGE_PROMPT_AGENT"
+class_name = "ImagePromptAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "CHARACTER_AGENT"
+class_name = "CharacterContinuityAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "TASK_EXECUTOR"
+class_name = "TaskExecutionAgent"
+script_name = "creatorflow-agent-orchestrator"
