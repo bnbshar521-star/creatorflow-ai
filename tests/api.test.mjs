@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
 import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
 
 const origin = "https://creatorflow-ai-at6.pages.dev";
@@ -22,6 +23,26 @@ test("chat API rejects requests without a signed-in session", async () => {
   }), env: {} });
   assert.equal(response.status, 401);
   assert.equal((await response.json()).code, "AUTH_REQUIRED");
+});
+
+test("Live research API rejects requests without a signed-in Google session", async () => {
+  const response = await researchPost({ request: request("/api/research", {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: "latest technology news" })
+  }), env: {} });
+  assert.equal(response.status, 401);
+});
+
+test("Live research API blocks unapproved origins and supports CORS preflight", async () => {
+  const blocked = await researchPost({ request: new Request("https://creatorflow-ai-at6.pages.dev/api/research", {
+    method: "POST",
+    headers: { Origin: "https://attacker.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ query: "latest technology news" })
+  }), env: {} });
+  const preflight = await researchOptions({ request: request("/api/research", { method: "OPTIONS" }) });
+  assert.equal(blocked.status, 403);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
 });
 
 test("Builder API rejects requests without a signed-in session", async () => {
