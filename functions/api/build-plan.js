@@ -124,10 +124,15 @@ export async function onRequestPost({ request, env }) {
   try {
     architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, basePayload);
   } catch (error) {
-    const missingBinding = /binding is not configured/i.test(String(error?.message || ""));
+    const rawDetail = String(error?.message || "Unknown Builder Architect failure")
+      .replace(/[\\r\\n\\t]+/g, " ")
+      .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [redacted]")
+      .slice(0, 240);
+    const missingBinding = /binding is not configured/i.test(rawDetail);
     return json({
       error: missingBinding ? "Builder Architect is not connected to this Pages deployment yet." : "The Builder could not create the technical blueprint. Please try again.",
-      code: missingBinding ? "BUILDER_NOT_CONFIGURED" : "BUILDER_ARCHITECT_FAILED"
+      code: missingBinding ? "BUILDER_NOT_CONFIGURED" : "BUILDER_ARCHITECT_FAILED",
+      detail: rawDetail
     }, missingBinding ? 503 : 502, origin);
   }
 
