@@ -1,5 +1,5 @@
 // CreatorFlow AI — authenticated chat endpoint with server-side specialist routing.
-// Routing selects an expert brief for the central model; it does not pretend to call separate services.
+// Routing invokes authenticated specialist Durable Objects and returns their findings to the central model.
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
