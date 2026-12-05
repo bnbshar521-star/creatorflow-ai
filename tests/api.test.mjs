@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
-import { onRequestPost as builderPost, onRequestOptions as builderOptions } from "../functions/api/build-plan.js";
+import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
 
 const origin = "https://creatorflow-ai-at6.pages.dev";
 
@@ -80,4 +80,41 @@ test("intent router selects data, design, audio, video, and marketing specialist
   assert.equal(detectAgent("Prepare an audio narration and SSML"), "audio");
   assert.equal(detectAgent("Create a video storyboard with scenes"), "video");
   assert.equal(detectAgent("Make a marketing campaign plan"), "marketing");
+});
+
+test("Builder chooses the dedicated app or website specialist", () => {
+  assert.equal(detectBuilderKind("Build a SaaS dashboard with a database"), "app_builder");
+  assert.equal(detectBuilderKind("صمم لي تطبيق لإدارة الحسابات"), "app_builder");
+  assert.equal(detectBuilderKind("Create a responsive portfolio website"), "website_builder");
+  assert.equal(detectBuilderKind("Build a website for my shop", "web_application"), "website_builder");
+});
+
+test("Builder file validation rejects unsafe and oversized paths", () => {
+  const result = validateBuilderFiles([
+    { path: "index.html", content: "<main>ok</main>" },
+    { path: "../private.txt", content: "bad" },
+    { path: "/root.txt", content: "bad" },
+    { path: ".env.local", content: "SECRET=x" },
+    { path: "src\\\\bad.js", content: "bad" },
+    { path: "index.html", content: "duplicate" },
+    { path: "src/app.js", content: "console.log('ok')" }
+  ]);
+  assert.deepEqual(result.files.map((file) => file.path), ["index.html", "src/app.js"]);
+  assert.equal(result.rejected, 5);
+  assert.equal(result.totalCharacters, 32);
+});
+
+test("Builder file validation rejects files beyond per-file and total output limits", () => {
+  const tooLarge = validateBuilderFiles([{ path: "large.txt", content: "x".repeat(30001) }]);
+  assert.equal(tooLarge.files.length, 0);
+  assert.equal(tooLarge.rejected, 1);
+  const tooMuch = validateBuilderFiles([
+    { path: "a.txt", content: "a".repeat(30000) },
+    { path: "b.txt", content: "b".repeat(30000) },
+    { path: "c.txt", content: "c".repeat(30000) },
+    { path: "d.txt", content: "d".repeat(30000) },
+    { path: "e.txt", content: "e".repeat(10000) }
+  ]);
+  assert.equal(tooMuch.files.length, 0);
+  assert.equal(tooMuch.rejected, 5);
 });

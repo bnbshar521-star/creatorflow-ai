@@ -426,17 +426,19 @@ export async function onRequestPost({ request, env }) {
             recentHistory: safeMessages.slice(-4),
             draftReply: JSON.stringify(blueprint).slice(0, 7000)
           }),
-          env.DEVELOPER_AGENT
-            ? callIndependentAgent(env.DEVELOPER_AGENT, builderActorName, {
+          (selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER)
+            ? callIndependentAgent(selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
                 latestUserMessage,
                 recentHistory: safeMessages.slice(-3),
                 conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1000) : "",
                 draftReply: JSON.stringify({
                   approved_architecture_blueprint: blueprint,
-                  instruction: "Generate a runnable first implementation as complete files. Respect the blueprint, keep files concise, and include setup instructions and meaningful tests."
+                  instruction: selectedAgent === "app_builder"
+                    ? "Implement the application described by this approved blueprint. Generate complete, coherent source files for the core user journey, including server-side authorization, validation, data access and tests where relevant. Return exact relative file paths and runnable setup instructions. Do not claim execution or deployment."
+                    : "Implement the website described by this approved blueprint. Generate a complete responsive, accessible website with semantic HTML, CSS, progressive enhancement, SEO metadata and working local interactions. Return exact relative file paths and setup instructions. Do not invent backend behavior or claim execution or deployment."
                 }).slice(0, 7000)
               })
-            : Promise.reject(new Error("Developer Agent binding is not configured."))
+            : Promise.reject(new Error(selectedAgent === "app_builder" ? "App Builder binding is not configured." : "Website Builder binding is not configured."))
         ]);
         independentAgents.results.builder_architecture = architecture;
         independentAgents.used.push("builder_architect");
@@ -448,7 +450,7 @@ export async function onRequestPost({ request, env }) {
         }
         if (codeOutcome.status === "fulfilled" && codeOutcome.value?.result && !codeOutcome.value.result.parse_error) {
           independentAgents.results.builder_code = codeOutcome.value;
-          independentAgents.used.push("developer_agent");
+          independentAgents.used.push(selectedAgent === "app_builder" ? "app_builder" : "website_builder");
         } else {
           independentAgents.results.builder_code = { status: "unavailable" };
         }
@@ -494,7 +496,7 @@ export async function onRequestPost({ request, env }) {
       marketing: ["MARKETING_AGENT", "marketing_agent"]
     };
     const selected = specialistBindings[selectedAgent];
-    if (selected) {
+    if (selected && !(["website_builder", "app_builder"].includes(selectedAgent) && independentAgents.results.builder_code)) {
       const namespace = env[selected[0]];
       if (namespace) {
         const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";

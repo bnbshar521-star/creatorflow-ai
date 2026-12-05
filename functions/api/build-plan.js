@@ -24,6 +24,35 @@ export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
 }
 
+export function detectBuilderKind(prompt, projectType = "") {
+  const request = String(prompt || "");
+  const project = String(projectType || "");
+  if (/website|web site|landing page|portfolio site|موقع|صفحة هبوط|صفحة ويب/i.test(request)) return "website_builder";
+  if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم|برمجة/i.test(request)) return "app_builder";
+  if (/(^|[_\\s-])(mobile_app|native_app|web_app|saas|dashboard|software|application)([_\\s-]|$)/i.test(project)) return "app_builder";
+  return "website_builder";
+}
+
+export function validateBuilderFiles(rawFiles) {
+  const seenPaths = new Set();
+  const candidates = Array.isArray(rawFiles) ? rawFiles.slice(0, 20) : [];
+  const accepted = candidates.filter((file) => {
+    const path = typeof file?.path === "string" ? file.path.trim() : "";
+    const content = typeof file?.content === "string" ? file.content : "";
+    const baseName = path.split("/").pop().toLowerCase();
+    if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\") ||
+        /[\\u0000-\\u001f]/.test(path) ||
+        path.split("/").some((part) => !part || part === "." || part === "..") ||
+        baseName === ".env" || baseName.startsWith(".env.") || /^secrets?\\./i.test(baseName) ||
+        !content || content.length > 30000 || seenPaths.has(path)) return false;
+    seenPaths.add(path);
+    return true;
+  });
+  const totalCharacters = accepted.reduce((sum, file) => sum + file.content.length, 0);
+  const files = totalCharacters <= 120000 ? accepted : [];
+  return { files, rejected: Math.max(0, (Array.isArray(rawFiles) ? rawFiles.length : 0) - files.length), totalCharacters };
+}
+
 async function callAgent(namespace, actorName, payload) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Builder agent binding is not configured.");
@@ -109,15 +138,22 @@ export async function onRequestPost({ request, env }) {
       recentHistory: recentHistory.slice(-3),
       draftReply: JSON.stringify(blueprint).slice(0, 7000)
     }),
-    callAgent(env.DEVELOPER_AGENT, actorName, {
-      latestUserMessage: prompt,
-      recentHistory: recentHistory.slice(-2),
-      conversationMemory: projectContext.slice(0, 700),
-      draftReply: JSON.stringify({
-        approved_architecture_blueprint: blueprint,
-        instruction: "Generate a runnable first implementation as complete source files. Respect the blueprint. Include concise setup instructions, acceptance criteria, and meaningful tests."
-      }).slice(0, 7000)
-    })
+    (() => {
+      const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+      const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
+      if (!builderNamespace) return Promise.reject(new Error(builderKind === "app_builder" ? "App Builder binding is not configured." : "Website Builder binding is not configured."));
+      return callAgent(builderNamespace, actorName, {
+        latestUserMessage: prompt,
+        recentHistory: recentHistory.slice(-2),
+        conversationMemory: projectContext.slice(0, 700),
+        draftReply: JSON.stringify({
+          approved_architecture_blueprint: blueprint,
+          instruction: builderKind === "app_builder"
+            ? "Implement the application in this approved blueprint. Generate complete files for a secure core user journey, including server-side authorization, validation, data access and tests where relevant. Do not claim execution or deployment."
+            : "Implement the responsive website in this approved blueprint. Generate complete semantic HTML, CSS, accessible interactions and SEO metadata. Do not invent backend behavior or claim execution or deployment."
+        }).slice(0, 7000)
+      }).then((result) => ({ ...result, builder_agent: builderKind }));
+    })()
   ]);
 
   const qualityReview = reviewOutcome.status === "fulfilled" ? reviewOutcome.value.result : {
@@ -126,8 +162,10 @@ export async function onRequestPost({ request, env }) {
   };
   const codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
   const codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
-  const files = Array.isArray(codeGeneration?.files) ? codeGeneration.files.slice(0, 12) : [];
-  const ready = qualityReview?.verdict === "pass" && !!codeGeneration && files.length > 0;
+  const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
+  const fileValidation = validateBuilderFiles(rawFiles);
+  const boundedFiles = fileValidation.files;
+  const ready = qualityReview?.verdict === "pass" && !!codeGeneration && boundedFiles.length > 0;
 
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
@@ -135,9 +173,10 @@ export async function onRequestPost({ request, env }) {
     blueprint,
     quality_review: qualityReview,
     code_generation: codeGeneration ? {
-      summary: codeGeneration.summary || "",
+      summary: codeGeneration.summary || codeGeneration.website_goal || codeGeneration.app_goal || blueprint.project_summary || "",
+      builder_agent: codeGeneration.builder_agent || (/app|software|saas|dashboard/i.test(String(blueprint.project_type || "")) ? "app_builder" : "website_builder"),
       architecture: Array.isArray(codeGeneration.architecture) ? codeGeneration.architecture : [],
-      files,
+      files: boundedFiles,
       implementation_steps: Array.isArray(codeGeneration.implementation_steps) ? codeGeneration.implementation_steps : [],
       setup_instructions: Array.isArray(codeGeneration.setup_instructions) ? codeGeneration.setup_instructions : [],
       acceptance_criteria: Array.isArray(codeGeneration.acceptance_criteria) ? codeGeneration.acceptance_criteria : [],
@@ -147,6 +186,7 @@ export async function onRequestPost({ request, env }) {
     } : null,
     code_generation_error: codeError,
     ready_for_review: ready,
+    file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
     files_saved: false,
     tests_executed: false,
     deployed: false,

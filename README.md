@@ -144,13 +144,13 @@ Website and application requests are routed through a dedicated Builder pipeline
 
 - `BuilderArchitectAgent` creates a structured blueprint covering routes, components, design system, data model, API contracts, workflows, security, accessibility, responsive behavior, and acceptance tests.
 - `BuilderQualityAgent` independently checks the blueprint for missing requirements, contradictions, security gaps, and test coverage.
-- The deployed `DeveloperAgent` generates a coherent first implementation as structured source files, setup instructions, acceptance criteria, and tests.
+- The dedicated `WebsiteBuilderAgent` or `AppBuilderAgent` generates the implementation for the matching project type; the Developer Agent remains available for general coding and debugging tasks.
 - The authenticated chat route sends website/app requests through these agents and gives the central assistant the generated files to present with their paths.
 - The authenticated `POST /api/build-plan` endpoint returns the blueprint, quality review, and generated source files as JSON.
 
 ### Current boundaries
 
-The Builder can generate source-code content, but it does not yet write those files into a persistent per-user project, execute arbitrary project builds, provide a live preview/sandbox, run browser-based end-to-end tests, or publish a generated app. The API explicitly reports that files are not saved, tests are not executed, and deployment has not occurred. These require separate workspace, sandbox, and deployment stages with authorization and resource limits.
+The Builder selects a dedicated website or application specialist after the architecture and quality-review stages. It validates generated relative file paths, rejects unsafe paths/secrets files, and applies per-file and total-output limits. It does not yet write those files into a persistent per-user project, execute arbitrary project builds, provide a live preview/sandbox, run browser-based end-to-end tests, or publish a generated app. The API explicitly reports that files are not saved, tests are not executed, and deployment has not occurred. These require separate workspace, sandbox, and deployment stages with authorization and resource limits.
 
 ### Deployment and maintenance
 
