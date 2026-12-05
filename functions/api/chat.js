@@ -20,6 +20,14 @@ const AGENTS = {
     label: "Website Builder Agent",
     prompt: "Use the dedicated Website Builder Agent findings to draft responsive, accessible websites and landing pages. Distinguish drafted code from saved, executed, tested, previewed, or deployed code."
   },
+  file_analysis: {
+    label: "Complex File Analyst",
+    prompt: "Use the File Analysis Agent findings to summarize and analyze only the text of files actually supplied. Distinguish extracted facts from interpretations and state coverage limits."
+  },
+  character: {
+    label: "Character Continuity Agent",
+    prompt: "Use the Character Continuity Agent findings to preserve continuity for original fictional characters. Do not identify or imitate real people."
+  },
   app_builder: {
     label: "Application Builder Agent",
     prompt: "Use the dedicated App Builder Agent findings for full applications, SaaS, dashboards, backend APIs, database models, authentication, authorization, tests, and secure deployment architecture."
@@ -85,6 +93,8 @@ const AGENTS = {
 function detectAgent(text) {
   const value = String(text || "").toLowerCase();
   const rules = [
+    ["file_analysis", /---\\s*Attached file:|(?:analyze|summarize|extract).*\\b(?:file|document|spreadsheet|csv|json|pdf)\\b|(?:حلل|لخص|استخرج).*\\b(?:الملف|المستند|الجدول)/i],
+    ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
     ["app_builder", /(mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي)/i],
     ["website_builder", /(website|web site|landing page|portfolio site|موقع|مواقع|صفحة هبوط|موقع إلكتروني|موقع الكتروني|صفحة ويب)/i],
     ["data_analysis", /(analy[sz]e (?:this )?data|data analysis|spreadsheet|csv|dataset|statistics|chart|حلل البيانات|تحليل بيانات|جدول بيانات|إحصائيات|احصائيات)/i],
@@ -262,7 +272,7 @@ export async function onRequestPost({ request, env }) {
   let selectedAgent = hasManualAgent ? requestedAgent : detectAgent(routingContext || latestUserMessage);
   let specialist = AGENTS[selectedAgent] || AGENTS.general;
 
-  const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
+  let imagePrompt = extractImageGenerationPrompt(latestUserMessage);
   if (!imagePrompt && !hasTextModel(env)) {
     return json({ error: "No text model is configured. Connect Ollama or enable a managed provider when OSS_ONLY is disabled.", code: "TEXT_PROVIDER_NOT_CONFIGURED" }, 503, origin);
   }
