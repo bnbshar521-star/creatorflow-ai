@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
 
 const origin = "https://creatorflow-ai-at6.pages.dev";
 
@@ -117,4 +118,52 @@ test("Builder file validation rejects files beyond per-file and total output lim
   ]);
   assert.equal(tooMuch.files.length, 0);
   assert.equal(tooMuch.rejected, 5);
+});
+
+test("Project workspace APIs require a signed-in Google session", async () => {
+  const get = await workspaceGet({ request: request("/api/project-files", { method: "GET" }) });
+  const post = await workspacePost({ request: request("/api/project-files", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Test", files: [{ path: "index.html", content: "<h1>Test</h1>" }] })
+  }) });
+  const patch = await workspacePatch({ request: request("/api/project-files", {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: "00000000-0000-0000-0000-000000000000", path: "index.html", content: "<h1>Updated</h1>" })
+  }) });
+  assert.equal(get.status, 401);
+  assert.equal(post.status, 401);
+  assert.equal(patch.status, 401);
+});
+
+test("Project workspace rejects unapproved origins and supports CORS preflight", async () => {
+  const blocked = await workspaceGet({ request: new Request("https://creatorflow-ai-at6.pages.dev/api/project-files", {
+    method: "GET", headers: { Origin: "https://attacker.example" }
+  }) });
+  const preflight = await workspaceOptions({ request: request("/api/project-files", { method: "OPTIONS" }) });
+  assert.equal(blocked.status, 403);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
+});
+
+test("Project workspace validates relative paths and rejects secret or traversal paths", () => {
+  assert.equal(safePath("src/index.html"), true);
+  assert.equal(safePath("../outside.html"), false);
+  assert.equal(safePath("/absolute.html"), false);
+  assert.equal(safePath("src\\\\escape.js"), false);
+  assert.equal(safePath(".env.local"), false);
+  assert.equal(safePath("config/secrets.json"), false);
+  const valid = validateWorkspaceFiles([
+    { path: "index.html", content: "<h1>ok</h1>" },
+    { path: "styles.css", content: "body{margin:0}" }
+  ]);
+  assert.equal(valid.files.length, 2);
+  assert.equal(valid.total, 25);
+  assert.ok(validateWorkspaceFiles([{ path: "../bad", content: "x" }]).error);
+  assert.ok(validateWorkspaceFiles([{ path: "empty.txt", content: "" }]).error);
+});
+
+test("Project workspace enforces file count, per-file and total size limits", () => {
+  assert.ok(validateWorkspaceFiles(Array.from({length:21},(_,i)=>({path:`f${i}.txt`,content:"x"}))).error);
+  assert.ok(validateWorkspaceFiles([{path:"large.txt",content:"x".repeat(30001)}]).error);
+  assert.ok(validateWorkspaceFiles(Array.from({length:5},(_,i)=>({path:`f${i}.txt`,content:"x".repeat(25000)}))).error);
 });
