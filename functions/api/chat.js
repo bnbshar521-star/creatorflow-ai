@@ -92,6 +92,10 @@ const AGENTS = {
 
 export function detectAgent(text) {
   const value = String(text || "").toLowerCase();
+  // Route requests to build real commerce software to the App Builder.
+  const buildIntent = /(build|create|develop|implement|code|make|ابني|أنشئ|انشئ|برمج|نفذ|نفّذ)/i.test(value);
+  const commerceIntent = /(full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|inventory|order management|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(value);
+  if (buildIntent && commerceIntent) return "app_builder";
   const rules = [
     ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
     ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
