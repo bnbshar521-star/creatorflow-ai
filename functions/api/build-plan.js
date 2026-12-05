@@ -35,10 +35,11 @@ export function validateBuilderFiles(rawFiles) {
   const accepted = candidates.filter((file) => {
     const path = typeof file?.path === "string" ? file.path.trim() : "";
     const content = typeof file?.content === "string" ? file.content : "";
+    const baseName = path.split("/").pop().toLowerCase();
     if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\") ||
         /[\\u0000-\\u001f]/.test(path) ||
         path.split("/").some((part) => !part || part === "." || part === "..") ||
-        /(^|\\/)\\.env(?:$|\\.)|(^|\\/)secrets?\\./i.test(path) ||
+        baseName === ".env" || baseName.startsWith(".env.") || /^secrets?\\./i.test(baseName) ||
         !content || content.length > 30000 || seenPaths.has(path)) return false;
     seenPaths.add(path);
     return true;
