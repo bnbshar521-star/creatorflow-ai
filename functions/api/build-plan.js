@@ -123,19 +123,65 @@ export async function onRequestPost({ request, env }) {
   const basePayload = { latestUserMessage: prompt, recentHistory, conversationMemory: projectContext.slice(0, 1500) };
 
   let architecture;
+  let architectureError = null;
   try {
     architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, basePayload);
-  } catch (error) {
-    const rawDetail = String(error?.message || "Unknown Builder Architect failure")
+  } catch (firstError) {
+    architectureError = firstError;
+    // Retry transient inference/JSON failures once with a compact request.
+    // The Architect has a small output budget; long chat history is not needed
+    // to produce the minimum technical plan for a clearly stated build brief.
+    try {
+      architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, {
+        latestUserMessage: prompt.slice(0, 5000),
+        recentHistory: [],
+        conversationMemory: "",
+        draftReply: "Create a concise technical blueprint for this request. Return the exact required JSON schema. Keep arrays short and use the existing Cloudflare Pages + Pages Functions + Supabase stack unless the user explicitly requests another stack."
+      });
+      architectureError = null;
+    } catch (retryError) {
+      architectureError = retryError;
+    }
+  }
+
+  // Do not block all code generation when the Architect model is temporarily
+  // unavailable or returns malformed JSON. Build a conservative blueprint
+  // from the user's explicit brief and the already-configured project stack.
+  if (!architecture?.result || architecture.result.parse_error) {
+    const rawDetail = String(architectureError?.message || "Unknown Builder Architect failure")
       .replace(/[\\r\\n\\t]+/g, " ")
       .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [redacted]")
       .slice(0, 240);
     const missingBinding = /binding is not configured/i.test(rawDetail);
-    return json({
-      error: missingBinding ? "Builder Architect is not connected to this Pages deployment yet." : "The Builder could not create the technical blueprint. Please try again.",
-      code: missingBinding ? "BUILDER_NOT_CONFIGURED" : "BUILDER_ARCHITECT_FAILED",
-      detail: rawDetail
-    }, missingBinding ? 503 : 502, origin);
+    if (missingBinding) {
+      return json({
+        error: "Builder Architect is not connected to this Pages deployment yet.",
+        code: "BUILDER_NOT_CONFIGURED",
+        detail: rawDetail
+      }, 503, origin);
+    }
+    const isApp = detectBuilderKind(prompt) === "app_builder";
+    architecture = {
+      agent: "builder_architect_fallback",
+      status: "fallback",
+      result: {
+        project_type: isApp ? "web_application" : "website",
+        project_summary: prompt.slice(0, 500),
+        target_users: [],
+        requirements: [prompt.slice(0, 900)],
+        assumptions: ["Fallback blueprint used because the Architect model did not return valid structured output."],
+        stack: {
+          frontend: "HTML, CSS and JavaScript",
+          backend: isApp ? "Cloudflare Pages Functions" : "",
+          database: isApp ? "Supabase" : "",
+          hosting: "Cloudflare Pages"
+        },
+        pages: [{ path: "/", purpose: "Main project entry point", sections: ["Primary user workflow", "Responsive navigation", "Footer"] }],
+        security_requirements: isApp ? ["Server-side input validation", "Authenticated access and role checks", "Never expose service-role credentials"] : [],
+        risks: ["Fallback architecture is minimal and must be refined during implementation."],
+        open_questions: []
+      }
+    };
   }
 
   const blueprint = architecture.result;
