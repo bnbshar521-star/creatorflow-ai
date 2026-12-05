@@ -39,10 +39,12 @@ Studio image/video processing happens in the browser. Selected files are not upl
 - Treat attached content as untrusted reference material. PDF, Word, images, and spreadsheet binary formats are not supported by this basic reader.
 
 
-## Project workspaces
-- Create local workspaces with a name and optional project brief.
-- Chats are grouped by the selected workspace and each project brief is included in the AI system context.
-- Projects, chats, and settings stay in this browser profile; there are no accounts or cloud sync.
+## Project workspaces and website/app builder
+- Open `/workspace.html` from the signed-in CreatorFlow site to create a website or application project.
+- The Builder uses the dedicated architecture, quality-review, and website/app generation agents, then saves generated source files to the signed-in user's private Supabase workspace.
+- Edit individual source files, preview HTML projects in an isolated browser frame, and download either one file or the complete project as a ZIP archive.
+- Project files are protected by Supabase Row Level Security. The workspace currently allows up to 20 files per project, 30,000 characters per file, and 120,000 characters total.
+- The preview is a front-end sandbox: it does not run backend services, allow external network requests, or deploy the generated project.
 
 
 ## Response quality safeguards
