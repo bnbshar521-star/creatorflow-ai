@@ -40,7 +40,8 @@ Studio image/video processing happens in the browser. Selected files are not upl
 
 
 ## Project workspaces and website/app builder
-- Open `/workspace.html` from the signed-in CreatorFlow site to create a website or application project.
+- Ask for a website or application directly in the main chat; explicit build requests are routed to the dedicated Builder, and generated files are saved to your private workspace.
+- Open `/workspace.html` from the signed-in CreatorFlow site to manage, edit, preview, and export website or application projects.
 - The Builder uses the dedicated architecture, quality-review, and website/app generation agents, then saves generated source files to the signed-in user's private Supabase workspace.
 - Edit individual source files, preview HTML projects in an isolated browser frame, and download either one file or the complete project as a ZIP archive.
 - Project files are protected by Supabase Row Level Security. The workspace currently allows up to 20 files per project, 30,000 characters per file, and 120,000 characters total.
