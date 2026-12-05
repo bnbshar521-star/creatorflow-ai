@@ -397,7 +397,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
-  if (env.OSS_ONLY !== "true" && selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+  if (env.OSS_ONLY !== "true" && ["builder", "website_builder", "app_builder"].includes(selectedAgent) && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
@@ -466,8 +466,43 @@ export async function onRequestPost({ request, env }) {
     } catch {
       independentAgents.results.builder_architecture = { status: "unavailable" };
     }
-  } else if (selectedAgent === "builder") {
+  } else if (["builder", "website_builder", "app_builder"].includes(selectedAgent)) {
     independentAgents.results.builder_architecture = { status: "not_configured" };
+  }
+
+  // Route specialist disciplines to their own private Durable Object agent.
+  if (env.OSS_ONLY !== "true" && !imagePrompt) {
+    const specialistBindings = {
+      website_builder: ["WEBSITE_BUILDER", "website_builder"],
+      app_builder: ["APP_BUILDER", "app_builder"],
+      data_analysis: ["DATA_ANALYST", "data_analyst"],
+      design: ["DESIGN_AGENT", "design_agent"],
+      audio: ["AUDIO_SPEECH_AGENT", "audio_speech"],
+      video: ["VIDEO_AGENT", "video_agent"],
+      marketing: ["MARKETING_AGENT", "marketing_agent"]
+    };
+    const selected = specialistBindings[selectedAgent];
+    if (selected) {
+      const namespace = env[selected[0]];
+      if (namespace) {
+        const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+        const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+        try {
+          const outcome = await callIndependentAgent(namespace, verifiedUser.id + ":" + conversationId, {
+            latestUserMessage,
+            recentHistory: safeMessages.slice(-8),
+            conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
+            researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
+          });
+          independentAgents.results[selected[1]] = outcome;
+          independentAgents.used.push(selected[1]);
+        } catch {
+          independentAgents.results[selected[1]] = { status: "unavailable" };
+        }
+      } else {
+        independentAgents.results[selected[1]] = { status: "not_configured" };
+      }
+    }
   }
 
   try {
