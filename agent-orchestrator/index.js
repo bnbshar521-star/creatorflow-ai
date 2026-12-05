@@ -488,3 +488,191 @@ export class MarketingAgent extends DurableObject {
     });
   }
 }
+
+
+function builderKindForTask(prompt, projectType = "") {
+  const value = String(prompt || "");
+  if (/full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|product catalog|inventory|order management|payment integration|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون|تطبيق|منصة|لوحة تحكم|برمجة/i.test(value)) return "app_builder";
+  if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api/i.test(value)) return "app_builder";
+  return /app|software|saas|dashboard|application/i.test(String(projectType)) ? "app_builder" : "website_builder";
+}
+
+async function runBuilderTaskAgent(namespace, actorName, payload, timeoutMs = 120000) {
+  if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+    throw new Error("Required Builder agent binding is not configured.");
+  }
+  const stub = namespace.get(namespace.idFromName(actorName));
+  const response = await stub.fetch("https://creatorflow-agent.internal/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.result || data.result.parse_error) {
+    throw new Error(data.detail || data.error || "Builder agent returned invalid structured output.");
+  }
+  return data.result;
+}
+
+export class BuilderTaskAgent extends DurableObject {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/start") {
+      let input;
+      try { input = await request.json(); } catch { return Response.json({ error: "Invalid task payload." }, { status: 400 }); }
+      const taskId = String(input.taskId || "");
+      const userId = String(input.userId || "");
+      const prompt = String(input.prompt || "").trim();
+      if (!/^[0-9a-f-]{36}$/i.test(taskId) || !/^[0-9a-f-]{36}$/i.test(userId) || !prompt || prompt.length > 12000) {
+        return Response.json({ error: "Invalid Builder task." }, { status: 400 });
+      }
+      const existing = await this.ctx.storage.get("builder_task");
+      if (existing && existing.taskId === taskId) return Response.json({ task: existing });
+      const task = {
+        taskId, userId, prompt,
+        projectContext: String(input.projectContext || "").slice(0, 3000),
+        recentHistory: Array.isArray(input.recentHistory) ? input.recentHistory.slice(-4).map(item => ({
+          role: item?.role === "assistant" ? "assistant" : "user",
+          content: String(item?.content || "").slice(0, 900)
+        })) : [],
+        status: "queued", stage: "queued", progress: 0,
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      };
+      await this.ctx.storage.put("builder_task", task);
+      await this.ctx.storage.setAlarm(Date.now() + 100);
+      return Response.json({ task }, { status: 202 });
+    }
+    if (request.method === "GET" && url.pathname === "/status") {
+      const task = await this.ctx.storage.get("builder_task");
+      if (!task) return Response.json({ error: "Builder task not found." }, { status: 404 });
+      return Response.json({ task });
+    }
+    return new Response("Not found", { status: 404 });
+  }
+
+  async alarm() {
+    const task = await this.ctx.storage.get("builder_task");
+    if (!task || ["completed", "failed"].includes(task.status)) return;
+    const actorName = task.userId + ":chat-" + task.taskId;
+    const save = async patch => {
+      Object.assign(task, patch, { updatedAt: new Date().toISOString() });
+      await this.ctx.storage.put("builder_task", task);
+    };
+    try {
+      if (task.stage === "queued" || task.stage === "architecture") {
+        await save({ status: "running", stage: "architecture", progress: 10 });
+        let blueprint;
+        try {
+          blueprint = await runBuilderTaskAgent(this.env.BUILDER_ARCHITECT, actorName, {
+            latestUserMessage: task.prompt,
+            recentHistory: task.recentHistory,
+            conversationMemory: task.projectContext
+          });
+        } catch {
+          const isApp = builderKindForTask(task.prompt) === "app_builder";
+          blueprint = {
+            project_type: isApp ? "web_application" : "website",
+            project_summary: task.prompt.slice(0, 500),
+            target_users: [],
+            requirements: [task.prompt.slice(0, 900)],
+            assumptions: ["A minimal fallback blueprint was used because the Architect did not complete."],
+            stack: { frontend: "HTML, CSS and JavaScript", backend: isApp ? "Cloudflare Pages Functions" : "", database: isApp ? "Supabase" : "", hosting: "Cloudflare Pages" },
+            pages: [{ path: "/", purpose: "Main project entry point", sections: ["Primary user workflow", "Responsive navigation", "Footer"] }],
+            security_requirements: isApp ? ["Server-side validation", "Authenticated access and role checks", "Never expose service-role credentials"] : [],
+            risks: ["Fallback blueprint requires implementation review."],
+            open_questions: []
+          };
+        }
+        await save({ blueprint, stage: "generation", progress: 30 });
+        await this.ctx.storage.setAlarm(Date.now() + 100);
+        return;
+      }
+
+      if (task.stage === "generation") {
+        await save({ status: "running", progress: 35 });
+        const kind = builderKindForTask(task.prompt, task.blueprint?.project_type);
+        const namespace = kind === "app_builder" ? this.env.APP_BUILDER : this.env.WEBSITE_BUILDER;
+        const instruction = kind === "app_builder"
+          ? "Implement a coherent, runnable MVP using the existing Cloudflare Pages + Pages Functions + Supabase stack. For an online store include catalogue, product details, search/filter, cart, server-validated order creation, stock validation, customer order history, admin-only product/order management, migrations, complete endpoints, and meaningful tests. Return actual source files, not a plan. Never claim tests or deployment."
+          : "Implement a complete responsive website using semantic HTML, CSS and accessible JavaScript compatible with Cloudflare Pages. Return actual source files, not a plan. Never claim execution or deployment.";
+        const payload = {
+          latestUserMessage: task.prompt,
+          recentHistory: task.recentHistory.slice(-2),
+          conversationMemory: task.projectContext.slice(0, 700),
+          draftReply: JSON.stringify({ approved_architecture_blueprint: task.blueprint, instruction }).slice(0, 7000)
+        };
+        let generated;
+        try {
+          generated = await runBuilderTaskAgent(namespace, actorName, payload, 180000);
+        } catch (firstError) {
+          generated = await runBuilderTaskAgent(namespace, actorName, {
+            latestUserMessage: task.prompt.slice(0, 5000),
+            recentHistory: [],
+            conversationMemory: "",
+            draftReply: JSON.stringify({
+              blueprint: { project_type: task.blueprint?.project_type, stack: task.blueprint?.stack, requirements: (task.blueprint?.requirements || []).slice(0, 8), pages: (task.blueprint?.pages || []).slice(0, 5) },
+              instruction: "RETRY: Return a compact JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file needs path, language, purpose, content. Do not return a plan instead of files."
+            }).slice(0, 5000)
+          }, 180000);
+        }
+        if (!Array.isArray(generated.files) || !generated.files.length) throw new Error("The Builder returned no source files.");
+        const files = generated.files.slice(0, 20).filter(file =>
+          typeof file?.path === "string" && file.path.length <= 180 &&
+          !file.path.startsWith("/") && !file.path.includes("\\") &&
+          !file.path.split("/").some(part => !part || part === "." || part === "..") &&
+          !/(^|\\/)\.env(?:\\.|$)|(^|\\/)secrets?\\./i.test(file.path) &&
+          typeof file.content === "string" && file.content.length > 0 && file.content.length <= 30000
+        );
+        const total = files.reduce((sum, file) => sum + file.content.length, 0);
+        if (!files.length || files.length !== generated.files.length || total > 120000) throw new Error("Generated files failed workspace safety validation.");
+        await save({ generated: {
+          summary: generated.summary || generated.website_goal || generated.app_goal || task.blueprint?.project_summary || "",
+          builder_agent: kind,
+          architecture: Array.isArray(generated.architecture) ? generated.architecture : [],
+          files,
+          implementation_steps: Array.isArray(generated.implementation_steps) ? generated.implementation_steps : [],
+          setup_instructions: Array.isArray(generated.setup_instructions) ? generated.setup_instructions : [],
+          acceptance_criteria: Array.isArray(generated.acceptance_criteria) ? generated.acceptance_criteria : [],
+          tests: Array.isArray(generated.tests) ? generated.tests : [],
+          security_checks: Array.isArray(generated.security_checks) ? generated.security_checks : [],
+          blockers: Array.isArray(generated.blockers) ? generated.blockers : []
+        }, stage: "quality_review", progress: 75 });
+        await this.ctx.storage.setAlarm(Date.now() + 100);
+        return;
+      }
+
+      if (task.stage === "quality_review") {
+        let review;
+        try {
+          review = await runBuilderTaskAgent(this.env.BUILDER_QUALITY, actorName, {
+            latestUserMessage: task.prompt,
+            recentHistory: [],
+            draftReply: JSON.stringify({
+              project_brief: task.prompt.slice(0, 3000),
+              blueprint: task.blueprint,
+              generated_files: task.generated.files.map(file => ({ path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content.slice(0, 900) }))
+            }).slice(0, 10000)
+          }, 120000);
+        } catch (error) {
+          review = { verdict: "unavailable", issues: [String(error.message || "Quality review did not complete.").slice(0, 200)] };
+        }
+        await save({
+          status: "completed", stage: "completed", progress: 100,
+          result: {
+            project_type: task.blueprint?.project_type || "web_application",
+            blueprint: task.blueprint,
+            quality_review: review,
+            code_generation: task.generated,
+            ready_for_review: review?.verdict === "pass",
+            files_saved: false,
+            tests_executed: false,
+            deployed: false
+          }
+        });
+      }
+    } catch (error) {
+      await save({ status: "failed", stage: "failed", progress: task.progress || 0, error: String(error?.message || "Builder task failed.").slice(0, 400) });
+    }
+  }
+}
