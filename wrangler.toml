@@ -2,6 +2,11 @@ name = "creatorflow-ai"
 compatibility_date = "2026-12-03"
 pages_build_output_dir = "."
 
+[[d1_databases]]
+binding = "SEARCH_DB"
+database_name = "creatorflow-search"
+database_id = "99092a12-1f45-4020-9b5d-36cb8bb31d3f"
+
 [ai]
 binding = "AI"
 
