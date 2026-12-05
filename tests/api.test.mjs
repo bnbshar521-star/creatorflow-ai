@@ -86,6 +86,7 @@ test("Builder chooses the dedicated app or website specialist", () => {
   assert.equal(detectBuilderKind("Build a SaaS dashboard with a database"), "app_builder");
   assert.equal(detectBuilderKind("صمم لي تطبيق لإدارة الحسابات"), "app_builder");
   assert.equal(detectBuilderKind("Create a responsive portfolio website"), "website_builder");
+  assert.equal(detectBuilderKind("Build a website for my shop", "web_application"), "website_builder");
 });
 
 test("Builder file validation rejects unsafe and oversized paths", () => {
