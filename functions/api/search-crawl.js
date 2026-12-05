@@ -92,7 +92,7 @@ async function fetchRobots(origin) {
     signal: AbortSignal.timeout(7000)
   });
   if (response.status >= 300 && response.status < 400) throw new Error("ROBOTS_REDIRECT");
-  if (response.status >= 500) throw new Error("ROBOTS_UNAVAILABLE");
+  if (response.status >= 400 && response.status !== 404) throw new Error("ROBOTS_UNAVAILABLE");
   return response.ok ? (await response.text()).slice(0, 100_000) : "";
 }
 async function indexPage(db, url, robots) {
