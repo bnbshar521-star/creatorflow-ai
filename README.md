@@ -164,3 +164,12 @@ The Builder selects a dedicated website or application specialist after the arch
 ## Open-source self-hosted runtime
 
 See [open-source/README.md](open-source/README.md) for the Ollama, ComfyUI, Qdrant, and SearXNG integration plan and local Docker Compose stack. Set OLLAMA_BASE_URL to use a self-hosted Ollama model for chat. Set COMFYUI_BASE_URL and COMFYUI_WORKFLOW_JSON to use a self-hosted ComfyUI workflow for images. Set OSS_ONLY=true to prevent chat and image endpoints from falling back to managed providers. Self-hosted services must be secured and reachable from the Cloudflare Pages runtime; local Docker ports are bound to loopback and are for development only.
+
+
+## Project Workspace and isolated preview
+
+- **Project Workspace:** authenticated Google users can create a project, save up to 20 source files (120,000 characters total), reopen them across sessions, edit a file, and download the selected file.
+- Source files are stored in the `public.project_files` table. Row Level Security ties every file to its owner and parent project; the API independently verifies the Google session and enforces path and size limits.
+- **Live Preview:** static HTML/CSS/JavaScript is rendered in a sandboxed iframe with a restrictive Content Security Policy. The preview cannot access the parent app, call APIs, submit forms, or load remote scripts/styles.
+- The preview is a front-end preview only. It does not execute backend services, install packages, run a build tool, or publish a production deployment. Generated backend-dependent app features remain unconnected until a separate isolated runtime is implemented.
+- Open **My projects** in the main app to enter the workspace. The same Google session is used.
