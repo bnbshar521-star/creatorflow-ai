@@ -87,6 +87,10 @@ class_name = "VideoAgent"
 name = "MARKETING_AGENT"
 class_name = "MarketingAgent"
 
+[[durable_objects.bindings]]
+name = "BUILD_TASKS"
+class_name = "BuilderTaskAgent"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
@@ -110,3 +114,7 @@ new_sqlite_classes = ["WebsiteBuilderAgent"]
 [[migrations]]
 tag = "v8"
 new_sqlite_classes = ["AppBuilderAgent", "DataAnalysisAgent", "DesignAgent", "AudioSpeechAgent", "VideoAgent", "MarketingAgent"]
+
+[[migrations]]
+tag = "v9"
+new_sqlite_classes = ["BuilderTaskAgent"]
