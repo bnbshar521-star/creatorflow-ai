@@ -63,6 +63,30 @@ class_name = "BuilderQualityAgent"
 name = "WEBSITE_BUILDER"
 class_name = "WebsiteBuilderAgent"
 
+[[durable_objects.bindings]]
+name = "APP_BUILDER"
+class_name = "AppBuilderAgent"
+
+[[durable_objects.bindings]]
+name = "DATA_ANALYST"
+class_name = "DataAnalysisAgent"
+
+[[durable_objects.bindings]]
+name = "DESIGN_AGENT"
+class_name = "DesignAgent"
+
+[[durable_objects.bindings]]
+name = "AUDIO_SPEECH_AGENT"
+class_name = "AudioSpeechAgent"
+
+[[durable_objects.bindings]]
+name = "VIDEO_AGENT"
+class_name = "VideoAgent"
+
+[[durable_objects.bindings]]
+name = "MARKETING_AGENT"
+class_name = "MarketingAgent"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
@@ -82,3 +106,7 @@ new_sqlite_classes = ["BuilderArchitectAgent", "BuilderQualityAgent"]
 [[migrations]]
 tag = "v7"
 new_sqlite_classes = ["WebsiteBuilderAgent"]
+
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["AppBuilderAgent", "DataAnalysisAgent", "DesignAgent", "AudioSpeechAgent", "VideoAgent", "MarketingAgent"]
