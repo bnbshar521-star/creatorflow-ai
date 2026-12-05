@@ -84,6 +84,7 @@
     $("projectBadge").textContent = "No project selected";
     $("projectName").value = "";
     $("fileCount").textContent = "0 files";
+    $("downloadProjectBtn").disabled = true;
     $("fileList").textContent = "Generated files will appear here.";
     $("fileEditor").value = "";
     $("fileEditor").disabled = true;
@@ -105,6 +106,7 @@
       $("projectName").value = activeProject.name;
       $("projectBadge").textContent = files.length + " saved files";
       $("fileCount").textContent = files.length + " files";
+    $("downloadProjectBtn").disabled = files.length === 0;
       renderFiles();
       renderProjectList();
       if (selectedPath) selectFile(selectedPath); else clearPreview();
@@ -225,6 +227,72 @@
     const a = document.createElement("a"); a.href=url; a.download=file.path.split("/").pop(); a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
+  function crc32(bytes) {
+    if (!crc32.table) {
+      crc32.table = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crc32.table[n] = c >>> 0;
+      }
+    }
+    let crc = 0xffffffff;
+    for (const byte of bytes) crc = crc32.table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function downloadProjectZip() {
+    if (!files.length) return;
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let localOffset = 0;
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const write16 = (view, offset, value) => view.setUint16(offset, value, true);
+    const write32 = (view, offset, value) => view.setUint32(offset, value >>> 0, true);
+
+    for (const file of files) {
+      const name = encoder.encode(file.path);
+      const data = encoder.encode(file.content);
+      if (name.length > 65535 || data.length > 0xffffffff) throw new Error("A project file is too large for ZIP export.");
+      const checksum = crc32(data);
+      const local = new Uint8Array(30 + name.length);
+      const lv = new DataView(local.buffer);
+      write32(lv, 0, 0x04034b50); write16(lv, 4, 20); write16(lv, 6, 0x0800);
+      write16(lv, 8, 0); write16(lv, 10, dosTime); write16(lv, 12, dosDate);
+      write32(lv, 14, checksum); write32(lv, 18, data.length); write32(lv, 22, data.length);
+      write16(lv, 26, name.length); write16(lv, 28, 0);
+      localParts.push(local, name, data);
+
+      const central = new Uint8Array(46 + name.length);
+      const cv = new DataView(central.buffer);
+      write32(cv, 0, 0x02014b50); write16(cv, 4, 20); write16(cv, 6, 20);
+      write16(cv, 8, 0x0800); write16(cv, 10, 0); write16(cv, 12, dosTime); write16(cv, 14, dosDate);
+      write32(cv, 16, checksum); write32(cv, 20, data.length); write32(cv, 24, data.length);
+      write16(cv, 28, name.length); write16(cv, 30, 0); write16(cv, 32, 0);
+      write16(cv, 34, 0); write16(cv, 36, 0); write32(cv, 38, 0); write32(cv, 42, localOffset);
+      centralParts.push(central, name);
+      localOffset += local.length + name.length + data.length;
+    }
+
+    const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+    const end = new Uint8Array(22);
+    const ev = new DataView(end.buffer);
+    write32(ev, 0, 0x06054b50); write16(ev, 4, 0); write16(ev, 6, 0);
+    write16(ev, 8, files.length); write16(ev, 10, files.length);
+    write32(ev, 12, centralSize); write32(ev, 16, localOffset); write16(ev, 20, 0);
+
+    const blob = new Blob([...localParts, ...centralParts, end], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const safeName = (activeProject?.name || "creatorflow-project").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "creatorflow-project";
+    anchor.href = url; anchor.download = safeName + ".zip"; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    status("Downloaded " + files.length + " project files as a ZIP archive.", "ok");
+  }
+
   function startNewProject() {
     activeProject = null; files = []; selectedPath = "";
     $("projectTitle").textContent = "New project";
@@ -249,6 +317,7 @@
     $("newProjectBtn").addEventListener("click", startNewProject);
     $("saveFileBtn").addEventListener("click", saveCurrentFile);
     $("downloadFileBtn").addEventListener("click", downloadCurrentFile);
+    $("downloadProjectBtn").addEventListener("click", downloadProjectZip);
     $("refreshPreviewBtn").addEventListener("click", refreshPreview);
     $("fileEditor").addEventListener("input", () => { $("saveFileBtn").textContent="Save changes"; });
     client.auth.onAuthStateChange((_event,nextSession) => {
