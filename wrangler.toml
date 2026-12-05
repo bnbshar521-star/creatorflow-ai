@@ -38,3 +38,8 @@ script_name = "creatorflow-agent-orchestrator"
 name = "BUILDER_QUALITY"
 class_name = "BuilderQualityAgent"
 script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "DEVELOPER_AGENT"
+class_name = "DeveloperAgent"
+script_name = "creatorflow-agent-orchestrator"
