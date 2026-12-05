@@ -358,33 +358,57 @@ export async function onRequestPost({ request, env }) {
     independentAgents.status = fastConversationalTurn ? "skipped_fast_conversation" : "skipped_simple_message";
   }
 
-  // Dedicated website/app architecture and quality agents run only for Builder requests.
-  // They produce a reviewed specification; source-code generation and deployment remain separate actions.
+  // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
   if (selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
     const builderPayload = {
       latestUserMessage,
-      recentHistory: safeMessages.slice(-8),
-      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : ""
+      recentHistory: safeMessages.slice(-6),
+      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : ""
     };
     try {
       const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload);
       if (architecture?.result && typeof architecture.result === "object" && !architecture.result.parse_error) {
-        const review = await callIndependentAgent(env.BUILDER_QUALITY, builderActorName, {
-          latestUserMessage,
-          recentHistory: safeMessages.slice(-8),
-          draftReply: JSON.stringify(architecture.result).slice(0, 7000)
-        });
+        const blueprint = architecture.result;
+        const [reviewOutcome, codeOutcome] = await Promise.allSettled([
+          callIndependentAgent(env.BUILDER_QUALITY, builderActorName, {
+            latestUserMessage,
+            recentHistory: safeMessages.slice(-4),
+            draftReply: JSON.stringify(blueprint).slice(0, 7000)
+          }),
+          env.DEVELOPER_AGENT
+            ? callIndependentAgent(env.DEVELOPER_AGENT, builderActorName, {
+                latestUserMessage,
+                recentHistory: safeMessages.slice(-3),
+                conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1000) : "",
+                draftReply: JSON.stringify({
+                  approved_architecture_blueprint: blueprint,
+                  instruction: "Generate a runnable first implementation as complete files. Respect the blueprint, keep files concise, and include setup instructions and meaningful tests."
+                }).slice(0, 7000)
+              })
+            : Promise.reject(new Error("Developer Agent binding is not configured."))
+        ]);
         independentAgents.results.builder_architecture = architecture;
-        independentAgents.results.builder_quality = review;
-        independentAgents.used.push("builder_architect", "builder_quality");
+        independentAgents.used.push("builder_architect");
+        if (reviewOutcome.status === "fulfilled" && reviewOutcome.value?.result && !reviewOutcome.value.result.parse_error) {
+          independentAgents.results.builder_quality = reviewOutcome.value;
+          independentAgents.used.push("builder_quality");
+        } else {
+          independentAgents.results.builder_quality = { status: "unavailable" };
+        }
+        if (codeOutcome.status === "fulfilled" && codeOutcome.value?.result && !codeOutcome.value.result.parse_error) {
+          independentAgents.results.builder_code = codeOutcome.value;
+          independentAgents.used.push("developer_agent");
+        } else {
+          independentAgents.results.builder_code = { status: "unavailable" };
+        }
         taskPlan = {
           status: "builder_blueprint_ready",
-          goal: String(architecture.result.project_summary || architecture.result.project_type || "Website/application project").slice(0, 500),
-          steps: Array.isArray(architecture.result.implementation_phases)
-            ? architecture.result.implementation_phases.slice(0, 7).map((phase, index) => ({
+          goal: String(blueprint.project_summary || blueprint.project_type || "Website/application project").slice(0, 500),
+          steps: Array.isArray(blueprint.implementation_phases)
+            ? blueprint.implementation_phases.slice(0, 7).map((phase, index) => ({
                 id: String(phase?.id || index + 1).slice(0, 40),
                 title: String(phase?.title || phase?.name || `Phase ${index + 1}`).slice(0, 160),
                 description: String(phase?.description || phase?.goal || "").slice(0, 700),
@@ -393,11 +417,13 @@ export async function onRequestPost({ request, env }) {
               }))
             : [],
           required_capabilities: [],
-          unavailable_capabilities: [],
-          risks: Array.isArray(architecture.result.risks) ? architecture.result.risks.slice(0, 8).map(String) : [],
-          clarification_needed: Array.isArray(architecture.result.open_questions) && architecture.result.open_questions.length > 0,
+          unavailable_capabilities: codeOutcome.status === "fulfilled" ? [] : ["code_generation"],
+          risks: Array.isArray(blueprint.risks) ? blueprint.risks.slice(0, 8).map(String) : [],
+          clarification_needed: Array.isArray(blueprint.open_questions) && blueprint.open_questions.length > 0,
           clarification_question: ""
         };
+      } else {
+        independentAgents.results.builder_architecture = { status: "invalid_output" };
       }
     } catch {
       independentAgents.results.builder_architecture = { status: "unavailable" };
@@ -476,7 +502,16 @@ export async function onRequestPost({ request, env }) {
             taskPlan.status === "ready" ? "TASK PLAN (planning only; not executed): " + JSON.stringify(taskPlan).slice(0, 5000) : "",
             taskPlan.status === "ready" ? "Use this plan to organize the response. Distinguish planned steps from completed actions and disclose unavailable integrations." : "",
             independentAgents.used.length
-              ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(independentAgents.results).slice(0, 7000)
+              ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(Object.fromEntries(Object.entries(independentAgents.results).filter(([key]) => !key.startsWith("builder_")))).slice(0, 4500)
+              : "",
+            selectedAgent === "builder" && independentAgents.results.builder_architecture?.result
+              ? "BUILDER ARCHITECTURE BLUEPRINT: " + JSON.stringify(independentAgents.results.builder_architecture.result).slice(0, 5000)
+              : "",
+            selectedAgent === "builder" && independentAgents.results.builder_quality?.result
+              ? "BUILDER QUALITY REVIEW: " + JSON.stringify(independentAgents.results.builder_quality.result).slice(0, 3000)
+              : "",
+            selectedAgent === "builder" && independentAgents.results.builder_code?.result
+              ? "BUILDER CODE GENERATION OUTPUT: " + JSON.stringify(independentAgents.results.builder_code.result).slice(0, 10000) + "\\nPresent generated files with their exact paths and code fences. Do not claim files were saved, tests were executed, or deployment occurred."
               : "",
             "You are the central response model. Separate message-analysis and intent agents may have been invoked; do not claim any other agent, image/video generator, browser, code runner, or external service was used unless it actually was.",
             "Never invent facts, research, tool results, prices, or completed actions. If a request needs a tool that is not connected, explain the limitation and provide the best safe next step.",
@@ -578,7 +613,7 @@ export async function onRequestPost({ request, env }) {
     const result = await env.AI.run(MODEL, {
       messages: modelMessages,
       temperature: 0.25,
-      max_tokens: 1600,
+      max_tokens: selectedAgent === "builder" ? 4000 : 1600,
       chat_template_kwargs: { enable_thinking: false }
     });
 
