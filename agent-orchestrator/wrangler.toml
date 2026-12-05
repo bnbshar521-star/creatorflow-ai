@@ -34,3 +34,11 @@ new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["ResearchAnalystAgent", "FactCheckerAgent", "QualityControllerAgent"]
+
+[[durable_objects.bindings]]
+name = "FILE_ANALYZER"
+class_name = "FileAnalysisAgent"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["FileAnalysisAgent"]
