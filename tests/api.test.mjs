@@ -109,6 +109,9 @@ test("Builder chooses the dedicated app or website specialist", () => {
   assert.equal(detectBuilderKind("صمم لي تطبيق لإدارة الحسابات"), "app_builder");
   assert.equal(detectBuilderKind("Create a responsive portfolio website"), "website_builder");
   assert.equal(detectBuilderKind("Build a website for my shop", "web_application"), "website_builder");
+  assert.equal(detectBuilderKind("Build a full-stack e-commerce store with authentication, cart, checkout, orders, and admin dashboard"), "app_builder");
+  assert.equal(detectBuilderKind("Create an online store with inventory and order management"), "app_builder");
+  assert.equal(detectBuilderKind("Create a simple landing page for my shop"), "website_builder");
 });
 
 test("Builder file validation rejects unsafe and oversized paths", () => {
