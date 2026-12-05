@@ -24,7 +24,8 @@ const required = [
   ["TASK_PLANNER", "TaskPlanningAgent"],
   ["IMAGE_PROMPT_AGENT", "ImagePromptAgent"],
   ["CHARACTER_AGENT", "CharacterContinuityAgent"],
-  ["TASK_EXECUTOR", "TaskExecutionAgent"]
+  ["TASK_EXECUTOR", "TaskExecutionAgent"],
+  ["BUILD_TASKS", "BuilderTaskAgent"]
 ];
 for (const [binding, className] of required) {
   const bindingBlock = new RegExp('name\\s*=\\s*"' + binding + '"[\\s\\S]{0,120}?class_name\\s*=\\s*"' + className + '"[\\s\\S]{0,100}?script_name\\s*=\\s*"creatorflow-agent-orchestrator"');
