@@ -104,7 +104,7 @@ Shared rules:
 **Must not:** claim audio processing if no compatible runtime is configured.
 **Acceptance checks:** output audio/transcript is present; language and format are checked; uncertain segments are flagged.
 
-### 11. Video Agent — `video_agent` (planned)
+### 11. Video Agent — `video_agent` (planning agent implemented; render runtime planned)
 **Mission:** Plan and produce video edits/generation workflows when a capable open-source runtime is deployed.
 **Owns:** storyboard, shot plan, timeline, captions, transitions, render orchestration, output validation.
 **Must do:** estimate resource needs before rendering; checkpoint long renders; validate frame rate, dimensions, duration, and audio sync.
@@ -115,6 +115,27 @@ Shared rules:
 
 The orchestrator alone owns intent classification, specialist selection, task decomposition, dependency ordering, cross-agent handoff, conflict resolution, approval gates, and final response synthesis. It must pass only the minimum context each agent needs and must verify agent output against the shared contract.
 
-## Implementation status
+## Implementation status (2026-12-05)
 
-This document defines the target contracts; it does not claim all agents are implemented or operational. The currently deployed routing/agent bindings must be checked separately. Implement each specialist as a tested module and runtime in stages, then enable routing only after its tools, authorization, isolation, and acceptance tests are in place.
+The specialist Durable Object classes and Cloudflare Worker bindings are implemented and deployed at migration tag `v8`. The Pages production and preview project configurations now contain bindings for the full specialist set. The application chat router dispatches website, application, file, character-continuity, data, design, audio, video, and marketing requests to their dedicated agents; image requests can use the Image Prompt Agent; complex tasks can persist checkpoint plans; fact and quality review run on generated replies when configured.
+
+### Implemented in code and bound
+
+- Core orchestration: message analysis, intent understanding, research-context analysis, fact checking, and quality control.
+- Builders: website builder, app builder, builder architect, builder quality reviewer, and developer/code agent.
+- Work support: file analyst, task planner, long-task checkpoint coordinator, and data analyst.
+- Creative support: image prompt agent, character continuity, design/UX, audio/speech planning, video production planning, and marketing.
+
+### Runtime limitations — do not overstate
+
+- Text inference currently uses the Cloudflare Workers AI binding by default. The Ollama adapter exists, but self-hosted Ollama is not configured in production; therefore the current production system is not strict self-hosted/open-source inference.
+- The ComfyUI adapter exists, but a production ComfyUI endpoint/workflow is not configured. Existing image generation may use the configured managed image path; this is not proof of unlimited image generation.
+- The Audio/Speech Agent prepares scripts, narration guidance, captions, and SSML. No production speech synthesis/transcription runtime is connected by this implementation.
+- The Video Agent produces storyboards and production plans only. No video rendering runtime is connected.
+- File analysis currently receives text extracted by the web app from supported text formats (TXT, Markdown, CSV, and JSON); it does not establish PDF/image/OCR parsing support.
+- Website and App Builder agents draft complete source files and implementation instructions. They do not yet write into an isolated project filesystem, execute generated code, create live previews, or deploy customer projects.
+- Long-task checkpoints store planning state; they do not independently run arbitrary jobs or external actions.
+- GitHub CI validates syntax, binding configuration, and automated tests. The current suite has 16 passing tests, including specialist intent routing. It does not yet prove live model quality for every specialist.
+- The Pages production deployment for the latest chat-router commit is still queued. Do not describe the latest chat changes as live until that deployment succeeds and a signed-in end-to-end request is verified.
+
+Enable additional execution capabilities only after the required runtime, per-user isolation, authorization, cost controls, and acceptance tests are in place.
