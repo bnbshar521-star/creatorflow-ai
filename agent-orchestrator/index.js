@@ -78,14 +78,16 @@ async function runAgent(ctx, env, request, config) {
       result,
       status: result.parse_error ? "parse_error" : "completed"
     });
-  } catch {
+  } catch (error) {
+    const detail = String(error?.message || "Workers AI request failed").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
     await ctx.storage.put("last_run", {
       agent: config.name,
       status: "failed",
       at: new Date().toISOString(),
-      input_chars: promptData.length
+      input_chars: promptData.length,
+      error: detail
     });
-    return Response.json({ error: "Agent inference failed.", agent: config.name }, { status: 502 });
+    return Response.json({ error: "Agent inference failed.", agent: config.name, detail }, { status: 502 });
   }
 }
 
@@ -315,7 +317,7 @@ export class BuilderArchitectAgent extends DurableObject {
   fetch(request) {
     return runAgent(this.ctx, this.env, request, {
       name: "builder_architect",
-      maxTokens: 1800,
+      maxTokens: 2600,
       systemPrompt: [
         "You are CreatorFlow AI Builder Architect, a senior software architect who turns a user's request into an implementation-ready website or application specification.",
         "Prioritize correctness, maintainability, accessibility, responsive behavior, security, and a polished professional interface.",
