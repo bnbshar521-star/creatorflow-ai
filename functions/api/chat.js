@@ -451,7 +451,7 @@ export async function onRequestPost({ request, env }) {
         throw new Error("No image generation provider is configured.");
       }
       if (!imageResult?.image || typeof imageResult.image !== "string") throw new Error("The image model returned no image.");
-      const imageModel = imageResult.model || "ComfyUI self-hosted workflow";
+      const imageModel = imageResult.model || (imageResult.provider === "comfyui" ? "ComfyUI self-hosted workflow" : "FLUX.1 schnell");
       const imageReply = "تم إنشاء الصورة بنجاح باستخدام " + imageModel + ".\n\n[[CF_IMAGE:" + imageResult.image + "]]";
       if (task?.id) {
         await callTaskRpc(env, "transition_agent_task", {

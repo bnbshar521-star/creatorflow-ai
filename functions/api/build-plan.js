@@ -67,6 +67,10 @@ export async function onRequestPost({ request, env }) {
     (Array.isArray(user?.identities) && user.identities.some((identity) => identity.provider === "google"));
   if (!user?.id || !isGoogleUser) return json({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin);
 
+  if (env.OSS_ONLY === "true") {
+    return json({ error: "The self-hosted coding agent is not connected yet. The Builder will not use managed agents while OSS_ONLY is enabled.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
+  }
+
   let body;
   try { body = await request.json(); }
   catch { return json({ error: "Invalid JSON request." }, 400, origin); }
