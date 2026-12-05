@@ -136,3 +136,22 @@ Workers AI includes 10,000 Neurons per day on the Free plan. Free-plan requests 
 - **Video trim:** export a selected segment of an uploaded video as WebM when the browser supports MediaRecorder and canvas capture. MP4 export and text/image-to-video AI generation are not included.
 - Generation requires the Cloudflare Pages Workers AI binding already declared in `wrangler.toml`, a valid Google sign-in, and available Workers AI quota. Usage limits and pricing can change; check the Cloudflare dashboard before public/commercial use.
 - Image prompts are limited to 1,800 characters. Uploaded still images and video files used by the local tools stay in the browser; generated images are returned from the authenticated server endpoint and are not automatically stored in cloud projects.
+
+
+## Website & App Builder — first backend stage
+
+CreatorFlow now includes a dedicated Builder architecture path for website and application requests:
+
+- `BuilderArchitectAgent` converts the request and conversation context into a structured implementation blueprint: routes, UI components, design system, data model, API contracts, workflows, security, accessibility, responsive behavior, and acceptance tests.
+- `BuilderQualityAgent` independently reviews the blueprint for missing requirements, contradictions, security gaps, and test coverage.
+- The authenticated chat route detects website/app requests and passes the reviewed blueprint to the central assistant as implementation context.
+- An authenticated `POST /api/build-plan` endpoint is also available for a future dedicated Builder workspace. It returns the blueprint and review separately.
+
+### Deployment requirements
+
+1. Deploy the separate Durable Object Worker from `agent-orchestrator/` using `wrangler deploy --config agent-orchestrator/wrangler.toml`.
+2. Confirm the Worker deployment includes the `v3` SQLite Durable Object migration for `BuilderArchitectAgent` and `BuilderQualityAgent`.
+3. Deploy the Pages project so the new `BUILDER_ARCHITECT` and `BUILDER_QUALITY` cross-script bindings in the root `wrangler.toml` are applied.
+4. Test a website request and verify that the response metadata lists `builder_architect` and `builder_quality` under `agents_used`.
+
+This is the architecture/planning and quality-review stage, not yet a complete autonomous code-generation, live preview, repository-write, or deployment pipeline. Those stages must be implemented and tested separately. The agents use the existing Cloudflare Workers AI binding and therefore remain subject to model availability, daily quotas, and any applicable usage charges; do not describe the service as unlimited.
