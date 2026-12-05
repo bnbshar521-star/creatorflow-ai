@@ -27,13 +27,29 @@ class_name = "FactCheckerAgent"
 name = "QUALITY_CONTROLLER"
 class_name = "QualityControllerAgent"
 
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
+[[durable_objects.bindings]]
+name = "FILE_ANALYZER"
+class_name = "FileAnalysisAgent"
 
-[[migrations]]
-tag = "v2"
-new_sqlite_classes = ["ResearchAnalystAgent", "FactCheckerAgent", "QualityControllerAgent"]
+[[durable_objects.bindings]]
+name = "TASK_PLANNER"
+class_name = "TaskPlanningAgent"
+
+[[durable_objects.bindings]]
+name = "IMAGE_PROMPT_AGENT"
+class_name = "ImagePromptAgent"
+
+[[durable_objects.bindings]]
+name = "CHARACTER_AGENT"
+class_name = "CharacterContinuityAgent"
+
+[[durable_objects.bindings]]
+name = "DEVELOPER_AGENT"
+class_name = "DeveloperAgent"
+
+[[durable_objects.bindings]]
+name = "TASK_EXECUTOR"
+class_name = "TaskExecutionAgent"
 
 [[durable_objects.bindings]]
 name = "BUILDER_ARCHITECT"
@@ -44,5 +60,17 @@ name = "BUILDER_QUALITY"
 class_name = "BuilderQualityAgent"
 
 [[migrations]]
-tag = "v3"
+tag = "v1"
+new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ResearchAnalystAgent", "FactCheckerAgent", "QualityControllerAgent"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["FileAnalysisAgent", "TaskPlanningAgent", "ImagePromptAgent", "CharacterContinuityAgent", "DeveloperAgent", "TaskExecutionAgent"]
+
+[[migrations]]
+tag = "v6"
 new_sqlite_classes = ["BuilderArchitectAgent", "BuilderQualityAgent"]
