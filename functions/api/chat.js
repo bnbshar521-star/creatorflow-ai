@@ -1,3 +1,4 @@
+import { getTextModelName, hasTextModel, runTextModel } from "../lib/open-source-runtime.js";
 // CreatorFlow AI — authenticated chat endpoint with server-side specialist routing.
 // Routing selects an expert brief for the central model; it does not pretend to call separate services.
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
@@ -226,12 +227,12 @@ export async function onRequestPost({ request, env }) {
   let selectedAgent = hasManualAgent ? requestedAgent : detectAgent(routingContext || latestUserMessage);
   let specialist = AGENTS[selectedAgent] || AGENTS.general;
 
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
+  if (!hasTextModel(env)) {
+    return json({ error: "No text model is configured. Connect Ollama or enable a managed provider when OSS_ONLY is disabled.", code: "TEXT_PROVIDER_NOT_CONFIGURED" }, 503, origin);
   }
 
   const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
-  const fastConversationalTurn = body?.stream === true && !imagePrompt && !String(body?.researchContext || "").trim() &&
+  const fastConversationalTurn = body?.stream === true && !env.OLLAMA_BASE_URL && !!env.AI && !imagePrompt && !String(body?.researchContext || "").trim() &&
     !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
   let task = null;
@@ -318,7 +319,7 @@ export async function onRequestPost({ request, env }) {
     const analysisResult = analysisOutcome.status === "fulfilled" ? analysisOutcome.value.result : null;
     if (shouldCreateTaskPlan(routingContext || latestUserMessage, analysisResult)) {
       try {
-        const planResult = await env.AI.run(MODEL, {
+        const planResult = await runTextModel(env, {
           messages: [
             { role: "system", content: [
               "You are CreatorFlow AI Task Planning Agent.",
@@ -581,11 +582,11 @@ export async function onRequestPost({ request, env }) {
                   p_task_id: task.id,
                   p_expected_status: "running",
                   p_new_status: "completed",
-                  p_result: { model: MODEL, routed_to: selectedAgent, output_chars: fullReply.trim().length, agents_used: independentAgents.used, streamed: true },
+                  p_result: { model: getTextModelName(env), routed_to: selectedAgent, output_chars: fullReply.trim().length, agents_used: independentAgents.used, streamed: true },
                   p_error_message: null
                 });
               }
-              send({ type: "done", model: MODEL, routed_to: selectedAgent, streamed: true });
+              send({ type: "done", model: getTextModelName(env), routed_to: selectedAgent, streamed: true });
               controller.close();
             } catch (streamError) {
               if (task?.id) {
@@ -610,7 +611,7 @@ export async function onRequestPost({ request, env }) {
       return new Response(streamBody, { status: 200, headers: streamHeaders });
     }
 
-    const result = await env.AI.run(MODEL, {
+    const result = await runTextModel(env, {
       messages: modelMessages,
       temperature: 0.25,
       max_tokens: selectedAgent === "builder" ? 4000 : 1600,
@@ -650,7 +651,7 @@ export async function onRequestPost({ request, env }) {
 
       if (needsRevision && Object.keys(findings).length) {
         try {
-          const revised = await env.AI.run(MODEL, {
+          const revised = await runTextModel(env, {
             messages: [
               { role: "system", content: [
                 "You are CreatorFlow AI's central editor. Revise the draft using the independent review findings.",
@@ -679,7 +680,7 @@ export async function onRequestPost({ request, env }) {
           p_task_id: task.id,
           p_expected_status: "running",
           p_new_status: "completed",
-          p_result: { model: MODEL, routed_to: selectedAgent, output_chars: reply.trim().length, agents_used: independentAgents.used },
+          p_result: { model: getTextModelName(env), routed_to: selectedAgent, output_chars: reply.trim().length, agents_used: independentAgents.used },
           p_error_message: null
         });
       } catch {
@@ -688,7 +689,7 @@ export async function onRequestPost({ request, env }) {
     }
     return json({
       reply: reply.trim(),
-      model: MODEL,
+      model: getTextModelName(env),
       role: "central_orchestrator",
       routed_to: selectedAgent,
       specialist: specialist.label,
