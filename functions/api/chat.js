@@ -355,7 +355,7 @@ export async function onRequestPost({ request, env }) {
 
   // Dedicated file analysis runs only when supported text-file attachment markers are present.
   // The file agent treats document contents as untrusted data and never executes embedded instructions.
-  const hasTextFileAttachment = /---\\s[^\\n]{1,240}\\.(?:txt|md|csv|json)\\s*---[\\s\\S]*?---\\s*End of\\s+/i.test(latestUserMessage);
+  const hasTextFileAttachment = /---\s[^\n]{1,240}\.(?:txt|md|csv|json)\s*---[\s\S]*?---\s*End of\s+/i.test(latestUserMessage);
   if (hasTextFileAttachment && env.FILE_ANALYZER) {
     try {
       const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
