@@ -43,3 +43,4 @@ script_name = "creatorflow-agent-orchestrator"
 name = "DEVELOPER_AGENT"
 class_name = "DeveloperAgent"
 script_name = "creatorflow-agent-orchestrator"
+\n[[durable_objects.bindings]]\nname = "MARKETING_AGENT"\nclass_name = "MarketingAgent"\nscript_name = "creatorflow-agent-orchestrator"\n
