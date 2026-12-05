@@ -1,3 +1,4 @@
+import { hasComfyUI, runComfyUIImage } from "../lib/comfyui-runtime.js";
 // CreatorFlow AI — authenticated image generation endpoint.
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
@@ -62,6 +63,25 @@ export async function onRequestPost({ request, env }) {
     return btoa(binary);
   };
 
+  // Open-source primary provider: self-hosted ComfyUI.
+  if (hasComfyUI(env)) {
+    try {
+      const generated = await runComfyUIImage(env, prompt);
+      return reply(generated, 200, origin);
+    } catch (e) {
+      console.error("ComfyUI image provider failed:", e);
+      failures.push("comfyui");
+      if (env.OSS_ONLY === "true") {
+        return reply({ error: "تعذّر توليد الصورة من خادم ComfyUI المفتوح المصدر. تحقق من إعدادات الخادم وسير العمل.", code: "COMFYUI_GENERATION_FAILED", attemptedProviders: failures }, 502, origin);
+      }
+    }
+  }
+
+  if (env.OSS_ONLY === "true") {
+    return reply({ error: "وضع المصادر المفتوحة مفعّل، لكن ComfyUI غير مربوط بعد. اربط خادم الصور المفتوح المصدر أولاً.", code: "NO_OPEN_SOURCE_IMAGE_PROVIDER" }, 503, origin);
+  }
+
+  // Managed fallbacks remain available only when strict OSS_ONLY mode is disabled.
   // Provider 1: Cloudflare Workers AI.
   if (env.AI && typeof env.AI.run === "function") {
     try {

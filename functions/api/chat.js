@@ -1,3 +1,5 @@
+import { hasComfyUI, runComfyUIImage } from "../lib/comfyui-runtime.js";
+import { getTextModelName, hasTextModel, runTextModel } from "../lib/open-source-runtime.js";
 // CreatorFlow AI — authenticated chat endpoint with server-side specialist routing.
 // Routing selects an expert brief for the central model; it does not pretend to call separate services.
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
@@ -226,11 +228,13 @@ export async function onRequestPost({ request, env }) {
   let selectedAgent = hasManualAgent ? requestedAgent : detectAgent(routingContext || latestUserMessage);
   let specialist = AGENTS[selectedAgent] || AGENTS.general;
 
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return json({ error: "Workers AI is not connected to this Pages project yet.", code: "AI_BINDING_NOT_CONFIGURED" }, 503, origin);
-  }
-
   const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
+  if (!imagePrompt && !hasTextModel(env)) {
+    return json({ error: "No text model is configured. Connect Ollama or enable a managed provider when OSS_ONLY is disabled.", code: "TEXT_PROVIDER_NOT_CONFIGURED" }, 503, origin);
+  }
+  if (imagePrompt && env.OSS_ONLY === "true" && !hasComfyUI(env)) {
+    return json({ error: "وضع المصادر المفتوحة مفعّل، لكن وكيل الصور ComfyUI غير مربوط بعد.", code: "NO_OPEN_SOURCE_IMAGE_PROVIDER" }, 503, origin);
+  }
   const fastConversationalTurn = body?.stream === true && !imagePrompt && !String(body?.researchContext || "").trim() &&
     !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
@@ -270,7 +274,7 @@ export async function onRequestPost({ request, env }) {
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
-  const hasIndependentAgentBindings = env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
+  const hasIndependentAgentBindings = env.OSS_ONLY !== "true" && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
   if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage) && !fastConversationalTurn) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
@@ -318,7 +322,7 @@ export async function onRequestPost({ request, env }) {
     const analysisResult = analysisOutcome.status === "fulfilled" ? analysisOutcome.value.result : null;
     if (shouldCreateTaskPlan(routingContext || latestUserMessage, analysisResult)) {
       try {
-        const planResult = await env.AI.run(MODEL, {
+        const planResult = await runTextModel(env, {
           messages: [
             { role: "system", content: [
               "You are CreatorFlow AI Task Planning Agent.",
@@ -359,7 +363,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
-  if (selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+  if (env.OSS_ONLY !== "true" && selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
@@ -436,30 +440,34 @@ export async function onRequestPost({ request, env }) {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
-      // Use the full supported step budget for better detail and prompt adherence.
-      const imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt: imagePrompt,
-        steps: 8
-      });
-      if (!imageResult?.image || typeof imageResult.image !== "string") {
-        throw new Error("The image model returned no image.");
+      let imageResult;
+      if (hasComfyUI(env)) {
+        imageResult = await runComfyUIImage(env, imagePrompt);
+      } else if (env.OSS_ONLY === "true") {
+        throw new Error("OSS_ONLY is enabled, but ComfyUI is not configured.");
+      } else if (env.AI && typeof env.AI.run === "function") {
+        imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: imagePrompt, steps: 8 });
+      } else {
+        throw new Error("No image generation provider is configured.");
       }
-      const imageReply = "تم إنشاء الصورة بنجاح باستخدام FLUX.1 schnell.\n\n[[CF_IMAGE:" + imageResult.image + "]]";
+      if (!imageResult?.image || typeof imageResult.image !== "string") throw new Error("The image model returned no image.");
+      const imageModel = imageResult.model || "ComfyUI self-hosted workflow";
+      const imageReply = "تم إنشاء الصورة بنجاح باستخدام " + imageModel + ".\n\n[[CF_IMAGE:" + imageResult.image + "]]";
       if (task?.id) {
         await callTaskRpc(env, "transition_agent_task", {
           p_task_id: task.id,
           p_expected_status: "running",
           p_new_status: "completed",
-          p_result: { model: "@cf/black-forest-labs/flux-1-schnell", routed_to: "image_generator", output: "image", agents_used: independentAgents.used },
+          p_result: { model: imageModel, routed_to: "image_generator", output: "image", agents_used: independentAgents.used },
           p_error_message: null
         });
       }
       return json({
         reply: imageReply,
-        model: "@cf/black-forest-labs/flux-1-schnell",
+        model: imageModel,
         role: "tool_executor",
         routed_to: "image_generator",
-        tool_execution: { action: "generate_image", status: "completed", model: "FLUX.1 schnell" },
+        tool_execution: { action: "generate_image", status: "completed", model: imageModel, provider: imageResult.provider || "cloudflare" },
         task_id: task?.id || null,
         task_tracking: task?.id ? "enabled" : "not_configured",
         agents_used: independentAgents.used
@@ -524,7 +532,7 @@ export async function onRequestPost({ request, env }) {
         ...safeMessages
       ];
 
-    if (fastConversationalTurn) {
+    if (fastConversationalTurn && !env.OLLAMA_BASE_URL && env.AI) {
       const modelStream = await env.AI.run(MODEL, {
         messages: modelMessages,
         temperature: 0.45,
@@ -581,11 +589,11 @@ export async function onRequestPost({ request, env }) {
                   p_task_id: task.id,
                   p_expected_status: "running",
                   p_new_status: "completed",
-                  p_result: { model: MODEL, routed_to: selectedAgent, output_chars: fullReply.trim().length, agents_used: independentAgents.used, streamed: true },
+                  p_result: { model: getTextModelName(env), routed_to: selectedAgent, output_chars: fullReply.trim().length, agents_used: independentAgents.used, streamed: true },
                   p_error_message: null
                 });
               }
-              send({ type: "done", model: MODEL, routed_to: selectedAgent, streamed: true });
+              send({ type: "done", model: getTextModelName(env), routed_to: selectedAgent, streamed: true });
               controller.close();
             } catch (streamError) {
               if (task?.id) {
@@ -610,7 +618,7 @@ export async function onRequestPost({ request, env }) {
       return new Response(streamBody, { status: 200, headers: streamHeaders });
     }
 
-    const result = await env.AI.run(MODEL, {
+    const result = await runTextModel(env, {
       messages: modelMessages,
       temperature: 0.25,
       max_tokens: selectedAgent === "builder" ? 4000 : 1600,
@@ -650,7 +658,7 @@ export async function onRequestPost({ request, env }) {
 
       if (needsRevision && Object.keys(findings).length) {
         try {
-          const revised = await env.AI.run(MODEL, {
+          const revised = await runTextModel(env, {
             messages: [
               { role: "system", content: [
                 "You are CreatorFlow AI's central editor. Revise the draft using the independent review findings.",
@@ -679,7 +687,7 @@ export async function onRequestPost({ request, env }) {
           p_task_id: task.id,
           p_expected_status: "running",
           p_new_status: "completed",
-          p_result: { model: MODEL, routed_to: selectedAgent, output_chars: reply.trim().length, agents_used: independentAgents.used },
+          p_result: { model: getTextModelName(env), routed_to: selectedAgent, output_chars: reply.trim().length, agents_used: independentAgents.used },
           p_error_message: null
         });
       } catch {
@@ -688,7 +696,7 @@ export async function onRequestPost({ request, env }) {
     }
     return json({
       reply: reply.trim(),
-      model: MODEL,
+      model: getTextModelName(env),
       role: "central_orchestrator",
       routed_to: selectedAgent,
       specialist: specialist.label,
