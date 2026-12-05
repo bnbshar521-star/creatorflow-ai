@@ -67,6 +67,30 @@ function normalizeTavilyResults(items) {
     publishedDate: String(item.published_date || item.publishedDate || "").slice(0, 80)
   })).filter((item) => /^https?:\/\//i.test(item.url));
 }
+function internalQuery(query) {
+  return query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.slice(0, 12) || [];
+}
+async function searchOwnIndex(db, query) {
+  const terms = internalQuery(query);
+  if (!terms.length) return [];
+  const match = terms.map((term) => `"${term.replace(/"/g, "")}"`).join(" OR ");
+  const result = await db.prepare(`
+    SELECT d.title, d.url, d.domain, d.published_at AS publishedDate,
+      snippet(search_documents_fts, 1, '⟦', '⟧', ' … ', 22) AS content,
+      bm25(search_documents_fts) AS score
+    FROM search_documents_fts
+    JOIN search_documents d ON d.id = search_documents_fts.rowid
+    WHERE search_documents_fts MATCH ?
+    ORDER BY score
+    LIMIT 5
+  `).bind(match).all();
+  return (result.results || []).map((row) => ({
+    title: String(row.title || "").slice(0, 240),
+    url: String(row.url || ""),
+    content: String(row.content || "").slice(0, 1400),
+    publishedDate: String(row.publishedDate || "").slice(0, 80)
+  })).filter((item) => /^https:\/\//i.test(item.url));
+}
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return reply({ error: "Origin not allowed." }, 403, origin);
@@ -77,23 +101,33 @@ export async function onRequestPost({ request, env }) {
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (query.length < 3 || query.length > 400) return reply({ error: "Search query must contain 3 to 400 characters." }, 400, origin);
 
-  // Tavily is the preferred hosted provider. Keep its key in Cloudflare secrets only.
+  // CreatorFlow's own full-text index is always preferred when its D1 binding exists.
+  if (env.SEARCH_DB) {
+    try {
+      const results = await searchOwnIndex(env.SEARCH_DB, query);
+      return reply({
+        provider: "CreatorFlow Search",
+        results,
+        indexStatus: results.length ? "ready" : "warming_up",
+        message: results.length ? undefined : "CreatorFlow Search is ready, but this topic has not been indexed yet."
+      }, 200, origin);
+    } catch {
+      return reply({ error: "CreatorFlow Search index is temporarily unavailable.", code: "OWN_SEARCH_FAILED" }, 503, origin);
+    }
+  }
+
+  // Optional provider fallbacks remain disabled unless an operator configures one.
   if (env.TAVILY_API_KEY) {
     try {
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
-        headers: {
-          "Authorization": `Bearer ${env.TAVILY_API_KEY}`,
-          "Content-Type": "application/json"
-        },
+        headers: { "Authorization": `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify({ query, search_depth: "basic", max_results: 5, include_answer: false }),
         signal: AbortSignal.timeout(12000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return reply({
-        error: response.status === 429
-          ? "The live search provider has reached its current usage limit. Please try again later."
-          : "Tavily Search returned an error. Check the server-side API secret and provider status.",
+        error: response.status === 429 ? "The live search provider has reached its current usage limit. Please try again later." : "Tavily Search returned an error.",
         code: response.status === 429 ? "SEARCH_RATE_LIMITED" : "TAVILY_SEARCH_FAILED"
       }, response.status === 429 ? 429 : 502, origin);
       return reply({ provider: "Tavily", results: normalizeTavilyResults(data.results) }, 200, origin);
@@ -114,8 +148,7 @@ export async function onRequestPost({ request, env }) {
       const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return reply({ error: "Google Search returned an error. Check the Google API key, search engine ID, and quota.", code: "GOOGLE_SEARCH_FAILED" }, 502, origin);
-      const results = normalizeGoogleResults(data.items);
-      return reply({ provider: "Google Programmable Search", results }, 200, origin);
+      return reply({ provider: "Google Programmable Search", results: normalizeGoogleResults(data.items) }, 200, origin);
     } catch {
       return reply({ error: "Google Search could not be reached. Please try again.", code: "GOOGLE_SEARCH_UNAVAILABLE" }, 502, origin);
     }
@@ -136,8 +169,5 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  return reply({
-    error: "Live search is not configured yet. Add TAVILY_API_KEY as a Cloudflare Pages secret, or configure an existing supported search provider.",
-    code: "SEARCH_NOT_CONFIGURED"
-  }, 503, origin);
+  return reply({ error: "CreatorFlow Search is not connected to its database yet.", code: "SEARCH_NOT_CONFIGURED" }, 503, origin);
 }
