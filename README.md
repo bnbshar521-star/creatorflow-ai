@@ -74,6 +74,17 @@ Studio image/video processing happens in the browser. Selected files are not upl
 - If the namespace is not configured, the regular chat still works; dedicated file analysis is skipped. Validate this code path in a deployed preview before production use.
 
 
+## Custom specialist agents
+
+The separate Cloudflare Worker now defines custom specialist Durable Objects for:
+- Image prompt preparation (it improves prompts; FLUX remains the actual image-generation model).
+- Fictional character design and continuity notes.
+- Software engineering planning and supplied-code review (no arbitrary code execution).
+- Long-task checkpoint planning (creates resumable checkpoints; it does not execute external actions).
+
+Cloudflare Pages bindings are declared in the root wrangler.toml and Worker classes/migration v5 are declared in agent-orchestrator/wrangler.toml. Deploy the updated Worker and ensure the Pages Durable Object bindings are available before expecting these agents to run. The chat endpoint falls back to its existing image prompt path when the image specialist is unavailable.
+
+
 ## Image attachments
 - The composer accepts up to 3 PNG, JPG, or WEBP images per message, up to 1 MB each.
 - Images are previewed in the chat and sent as OpenAI-compatible vision message parts.
