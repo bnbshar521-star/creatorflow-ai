@@ -10,6 +10,10 @@ const AGENTS = {
     label: "General assistant",
     prompt: "Answer as a practical, accurate general assistant. Identify the user's goal and deliver the most useful next step."
   },
+  builder: {
+    label: "Website and app builder",
+    prompt: "Act as a senior full-stack product engineer. Prioritize production-quality websites and applications: clear requirements, polished responsive UI, robust frontend and backend, secure data models, accessibility, tests, and deployment readiness. Use the Builder Architect blueprint and its quality review when provided. Do not claim source files were created, code was executed, or deployment occurred unless those actions actually happened. When the user asks to build, provide implementation-ready code or a precise next implementation step rather than vague advice."
+  },
   strategy: {
     label: "Content strategist",
     prompt: "Act as a content strategist. Build audience-aware strategies, calendars, positioning and measurable experiments. Ask only essential questions."
@@ -51,6 +55,7 @@ const AGENTS = {
 function detectAgent(text) {
   const value = String(text || "").toLowerCase();
   const rules = [
+    ["builder", /(website|web site|web app|web application|mobile app|application|software|saas|dashboard|frontend|backend|full.?stack|build me (?:a )?(?:site|website|app)|create (?:a )?(?:site|website|app)|موقع|مواقع|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي|ابني لي)/i],
     ["shortform", /(tiktok|reels|shorts|short.form|فيديو قصير|تيك.?توك|ريلز|شورتس)/i],
     ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/i],
     ["social", /(followers|engagement|views|reach|algorithm|متابعين|مشاهدات|تفاعل|انتشار|نمو الصفحة)/i],
@@ -351,6 +356,54 @@ export async function onRequestPost({ request, env }) {
     }
   } else if (hasIndependentAgentBindings) {
     independentAgents.status = fastConversationalTurn ? "skipped_fast_conversation" : "skipped_simple_message";
+  }
+
+  // Dedicated website/app architecture and quality agents run only for Builder requests.
+  // They produce a reviewed specification; source-code generation and deployment remain separate actions.
+  if (selectedAgent === "builder" && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+    const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+    const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+    const builderActorName = `${verifiedUser.id}:${conversationId}`;
+    const builderPayload = {
+      latestUserMessage,
+      recentHistory: safeMessages.slice(-8),
+      conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : ""
+    };
+    try {
+      const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload);
+      if (architecture?.result && typeof architecture.result === "object" && !architecture.result.parse_error) {
+        const review = await callIndependentAgent(env.BUILDER_QUALITY, builderActorName, {
+          latestUserMessage,
+          recentHistory: safeMessages.slice(-8),
+          draftReply: JSON.stringify(architecture.result).slice(0, 7000)
+        });
+        independentAgents.results.builder_architecture = architecture;
+        independentAgents.results.builder_quality = review;
+        independentAgents.used.push("builder_architect", "builder_quality");
+        taskPlan = {
+          status: "builder_blueprint_ready",
+          goal: String(architecture.result.project_summary || architecture.result.project_type || "Website/application project").slice(0, 500),
+          steps: Array.isArray(architecture.result.implementation_phases)
+            ? architecture.result.implementation_phases.slice(0, 7).map((phase, index) => ({
+                id: String(phase?.id || index + 1).slice(0, 40),
+                title: String(phase?.title || phase?.name || `Phase ${index + 1}`).slice(0, 160),
+                description: String(phase?.description || phase?.goal || "").slice(0, 700),
+                depends_on: [],
+                status: "planned"
+              }))
+            : [],
+          required_capabilities: [],
+          unavailable_capabilities: [],
+          risks: Array.isArray(architecture.result.risks) ? architecture.result.risks.slice(0, 8).map(String) : [],
+          clarification_needed: Array.isArray(architecture.result.open_questions) && architecture.result.open_questions.length > 0,
+          clarification_question: ""
+        };
+      }
+    } catch {
+      independentAgents.results.builder_architecture = { status: "unavailable" };
+    }
+  } else if (selectedAgent === "builder") {
+    independentAgents.results.builder_architecture = { status: "not_configured" };
   }
 
   try {
