@@ -74,3 +74,7 @@ new_sqlite_classes = ["FileAnalysisAgent", "TaskPlanningAgent", "ImagePromptAgen
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["BuilderArchitectAgent", "BuilderQualityAgent"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["WebsiteBuilderAgent"]
