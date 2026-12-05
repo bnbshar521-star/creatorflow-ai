@@ -59,6 +59,14 @@ function normalizeSearxResults(items) {
     publishedDate: String(item.publishedDate || item.published_date || "").slice(0, 80)
   })).filter((item) => /^https?:\/\//i.test(item.url));
 }
+function normalizeTavilyResults(items) {
+  return (Array.isArray(items) ? items : []).slice(0, 5).map((item) => ({
+    title: String(item.title || "Untitled source").slice(0, 240),
+    url: String(item.url || ""),
+    content: String(item.content || item.snippet || "").slice(0, 1400),
+    publishedDate: String(item.published_date || item.publishedDate || "").slice(0, 80)
+  })).filter((item) => /^https?:\/\//i.test(item.url));
+}
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return reply({ error: "Origin not allowed." }, 403, origin);
@@ -68,6 +76,31 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json(); } catch { return reply({ error: "Invalid JSON request." }, 400, origin); }
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (query.length < 3 || query.length > 400) return reply({ error: "Search query must contain 3 to 400 characters." }, 400, origin);
+
+  // Tavily is the preferred hosted provider. Keep its key in Cloudflare secrets only.
+  if (env.TAVILY_API_KEY) {
+    try {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${env.TAVILY_API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ query, search_depth: "basic", max_results: 5, include_answer: false }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return reply({
+        error: response.status === 429
+          ? "The live search provider has reached its current usage limit. Please try again later."
+          : "Tavily Search returned an error. Check the server-side API secret and provider status.",
+        code: response.status === 429 ? "SEARCH_RATE_LIMITED" : "TAVILY_SEARCH_FAILED"
+      }, response.status === 429 ? 429 : 502, origin);
+      return reply({ provider: "Tavily", results: normalizeTavilyResults(data.results) }, 200, origin);
+    } catch {
+      return reply({ error: "Tavily Search could not be reached. Please try again.", code: "TAVILY_SEARCH_UNAVAILABLE" }, 502, origin);
+    }
+  }
 
   const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
@@ -104,7 +137,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   return reply({
-    error: "Live search is not configured yet. Add GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_ENGINE_ID in the Cloudflare Pages environment variables.",
+    error: "Live search is not configured yet. Add TAVILY_API_KEY as a Cloudflare Pages secret, or configure an existing supported search provider.",
     code: "SEARCH_NOT_CONFIGURED"
   }, 503, origin);
 }
