@@ -48,3 +48,33 @@ script_name = "creatorflow-agent-orchestrator"
 name = "WEBSITE_BUILDER"
 class_name = "WebsiteBuilderAgent"
 script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "APP_BUILDER"
+class_name = "AppBuilderAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "DATA_ANALYST"
+class_name = "DataAnalysisAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "DESIGN_AGENT"
+class_name = "DesignAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "AUDIO_SPEECH_AGENT"
+class_name = "AudioSpeechAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "VIDEO_AGENT"
+class_name = "VideoAgent"
+script_name = "creatorflow-agent-orchestrator"
+
+[[durable_objects.bindings]]
+name = "MARKETING_AGENT"
+class_name = "MarketingAgent"
+script_name = "creatorflow-agent-orchestrator"
