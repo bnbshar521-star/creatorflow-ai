@@ -42,3 +42,11 @@ class_name = "FileAnalysisAgent"
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["FileAnalysisAgent"]
+
+[[durable_objects.bindings]]
+name = "TASK_PLANNER"
+class_name = "TaskPlanningAgent"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["TaskPlanningAgent"]
