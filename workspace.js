@@ -338,7 +338,8 @@
       return;
     }
     showSignedIn(user);
-    await loadProjects();
+    const requestedProjectId = new URLSearchParams(location.search).get("project_id") || "";
+    await loadProjects(requestedProjectId);
   }
   init().catch(error=>{showSignedOut();authStatus(error.message);});
 })();
