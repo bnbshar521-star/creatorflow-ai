@@ -1054,9 +1054,17 @@
   async function searchWeb(query) {
     const controller = new AbortController();
     abortController = controller;
+    const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (sessionError || !accessToken) {
+      throw new Error(settings.lang === "ar" ? "سجّل الدخول مجدداً قبل البحث." : "Please sign in again before searching.");
+    }
     const response = await fetch("/api/research", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
       body: JSON.stringify({ query: String(query || "").slice(0, 400) }),
       signal: controller.signal
     });

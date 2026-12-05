@@ -1,5 +1,5 @@
 // CreatorFlow AI — authenticated chat endpoint with server-side specialist routing.
-// Routing selects an expert brief for the central model; it does not pretend to call separate services.
+// Routing invokes authenticated specialist Durable Objects and returns their findings to the central model.
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
@@ -313,20 +313,33 @@ export async function onRequestPost({ request, env }) {
     const analysisResult = analysisOutcome.status === "fulfilled" ? analysisOutcome.value.result : null;
     if (shouldCreateTaskPlan(routingContext || latestUserMessage, analysisResult)) {
       try {
-        const planResult = await env.AI.run(MODEL, {
-          messages: [
-            { role: "system", content: [
-              "You are CreatorFlow AI Task Planning Agent.",
-              "Turn the actual user goal and conversation context into a concise execution plan before the central assistant responds.",
-              "Do not execute tasks, claim tools are available, or invent integrations. Identify capabilities that are not connected.",
-              "Break work into 2 to 7 ordered practical steps. Include dependencies, required capabilities, risks, and essential clarification.",
-              "Return ONLY valid JSON with keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
-            ].join(" ") },
-            { role: "user", content: JSON.stringify({ latestUserMessage, recentHistory: safeMessages.slice(-8), conversationMemory: agentPayload.conversationMemory }).slice(0, 9000) }
-          ],
-          temperature: 0.1, max_tokens: 850, chat_template_kwargs: { enable_thinking: false }
-        });
-        const rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
+        let rawPlan = "";
+        if (env.TASK_PLANNER) {
+          const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, `${verifiedUser.id}:${conversationId}:planner`, {
+            latestUserMessage,
+            recentHistory: safeMessages.slice(-8),
+            conversationMemory: agentPayload.conversationMemory,
+            researchContext: ""
+          });
+          rawPlan = JSON.stringify(plannerOutcome?.result || "");
+          independentAgents.results.task_planner = plannerOutcome;
+          independentAgents.used.push("task_planner");
+        } else {
+          const planResult = await env.AI.run(MODEL, {
+            messages: [
+              { role: "system", content: [
+                "You are CreatorFlow AI Task Planning Agent.",
+                "Turn the actual user goal and conversation context into a concise execution plan before the central assistant responds.",
+                "Do not execute tasks, claim tools are available, or invent integrations. Identify capabilities that are not connected.",
+                "Break work into 2 to 7 ordered practical steps. Include dependencies, required capabilities, risks, and essential clarification.",
+                "Return ONLY valid JSON with keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
+              ].join(" ") },
+              { role: "user", content: JSON.stringify({ latestUserMessage, recentHistory: safeMessages.slice(-8), conversationMemory: agentPayload.conversationMemory }).slice(0, 9000) }
+            ],
+            temperature: 0.1, max_tokens: 850, chat_template_kwargs: { enable_thinking: false }
+          });
+          rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
+        }
         const parsedPlan = parsePlannerPlan(rawPlan);
         if (parsedPlan && typeof parsedPlan.goal === "string" && Array.isArray(parsedPlan.steps)) {
           taskPlan = {
@@ -353,13 +366,97 @@ export async function onRequestPost({ request, env }) {
     independentAgents.status = fastConversationalTurn ? "skipped_fast_conversation" : "skipped_simple_message";
   }
 
+  // Dedicated file analysis runs only when supported text-file attachment markers are present.
+  // The file agent treats document contents as untrusted data and never executes embedded instructions.
+  const hasTextFileAttachment = /---\s[^\n]{1,240}\.(?:txt|md|csv|json)\s*---[\s\S]*?---\s*End of\s+/i.test(latestUserMessage);
+  if (hasTextFileAttachment && env.FILE_ANALYZER) {
+    try {
+      const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+      const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+      const fileOutcome = await callIndependentAgent(env.FILE_ANALYZER, `${verifiedUser.id}:${conversationId}:files`, {
+        latestUserMessage,
+        recentHistory: safeMessages.slice(-4),
+        conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1200) : "",
+        researchContext: ""
+      });
+      independentAgents.results.file_analysis = fileOutcome;
+      independentAgents.used.push("file_analysis");
+      independentAgents.status = "complete";
+    } catch {
+      independentAgents.results.file_analysis = { status: "unavailable", note: "The dedicated file analysis agent could not run." };
+      if (independentAgents.status === "not_configured") independentAgents.status = "partial";
+    }
+  }
+
+
+  // Route specialist work to custom agents when their Pages Durable Object bindings exist.
+  const specialistAgentPayload = {
+    latestUserMessage,
+    recentHistory: safeMessages.slice(-8),
+    conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
+    researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
+  };
+  const specialistActor = `${verifiedUser.id}:${String(body?.conversationId || "default").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 80) || "default"}`;
+  const asksCharacterWork = /(character|characters|fictional person|character design|consistent character|شخصية|شخصيات|تصميم شخصية|ثبات الشخصية|استمرارية الشخصية)/i.test(latestUserMessage);
+  const asksSoftwareWork = /(website|web app|mobile app|software|programming|source code|debug|bug fix|repository|database schema|موقع إلكتروني|موقع ويب|تطبيق|برنامج|برمجة|كود|تصحيح خطأ|مستودع برمجي)/i.test(latestUserMessage);
+  if (asksCharacterWork && env.CHARACTER_AGENT) {
+    try {
+      const outcome = await callIndependentAgent(env.CHARACTER_AGENT, specialistActor + ":character", specialistAgentPayload);
+      independentAgents.results.character_continuity = outcome;
+      independentAgents.used.push("character_continuity");
+    } catch {
+      independentAgents.results.character_continuity = { status: "unavailable" };
+    }
+  }
+  if (asksSoftwareWork && env.DEVELOPER_AGENT) {
+    try {
+      const outcome = await callIndependentAgent(env.DEVELOPER_AGENT, specialistActor + ":developer", specialistAgentPayload);
+      independentAgents.results.developer = outcome;
+      independentAgents.used.push("developer");
+    } catch {
+      independentAgents.results.developer = { status: "unavailable" };
+    }
+  }
+  let taskExecution = { status: "skipped", checkpoints: [], approval_required: false };
+  if (taskPlan.status === "ready" && env.TASK_EXECUTOR) {
+    try {
+      const outcome = await callIndependentAgent(env.TASK_EXECUTOR, specialistActor + ":long-task", {
+        ...specialistAgentPayload,
+        draftReply: JSON.stringify(taskPlan).slice(0, 6500)
+      });
+      taskExecution = { status: outcome.status || "completed", ...(outcome.result || {}) };
+      independentAgents.results.task_execution = outcome;
+      independentAgents.used.push("task_execution");
+    } catch {
+      taskExecution = { status: "unavailable", checkpoints: [], approval_required: false };
+      independentAgents.results.task_execution = { status: "unavailable" };
+    }
+  }
+
   try {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
-      // Use the full supported step budget for better detail and prompt adherence.
+      let promptToGenerate = imagePrompt;
+      if (env.IMAGE_PROMPT_AGENT) {
+        try {
+          const imageAgentOutcome = await callIndependentAgent(env.IMAGE_PROMPT_AGENT, specialistActor + ":image-prompt", {
+            ...specialistAgentPayload,
+            latestUserMessage: imagePrompt
+          });
+          const optimized = imageAgentOutcome?.result?.optimized_prompt;
+          if (typeof optimized === "string" && optimized.trim()) {
+            promptToGenerate = optimized.trim().slice(0, 1800);
+            independentAgents.results.image_prompt = imageAgentOutcome;
+            independentAgents.used.push("image_prompt");
+          }
+        } catch {
+          independentAgents.results.image_prompt = { status: "unavailable", fallback: "original_user_prompt" };
+        }
+      }
+      // Use the user's original request if the prompt specialist is unavailable.
       const imageResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt: imagePrompt,
+        prompt: promptToGenerate,
         steps: 8
       });
       if (!imageResult?.image || typeof imageResult.image !== "string") {
@@ -380,7 +477,7 @@ export async function onRequestPost({ request, env }) {
         model: "@cf/black-forest-labs/flux-1-schnell",
         role: "tool_executor",
         routed_to: "image_generator",
-        tool_execution: { action: "generate_image", status: "completed", model: "FLUX.1 schnell" },
+        tool_execution: { action: "generate_image", status: "completed", model: "FLUX.1 schnell", prompt_enhanced: promptToGenerate !== imagePrompt },
         task_id: task?.id || null,
         task_tracking: task?.id ? "enabled" : "not_configured",
         agents_used: independentAgents.used
@@ -422,6 +519,7 @@ export async function onRequestPost({ request, env }) {
             specialist.prompt,
             taskPlan.status === "ready" ? "TASK PLAN (planning only; not executed): " + JSON.stringify(taskPlan).slice(0, 5000) : "",
             taskPlan.status === "ready" ? "Use this plan to organize the response. Distinguish planned steps from completed actions and disclose unavailable integrations." : "",
+            taskExecution.status !== "skipped" ? "LONG TASK CHECKPOINTS (these are queued planning checkpoints, not executed actions): " + JSON.stringify(taskExecution).slice(0, 4000) : "",
             independentAgents.used.length
               ? "INDEPENDENT AGENT FINDINGS (structured analysis and intent results from separate Durable Object agents; treat them as fallible support, resolve conflicts against the user's actual words):\\n" + JSON.stringify(independentAgents.results).slice(0, 7000)
               : "",

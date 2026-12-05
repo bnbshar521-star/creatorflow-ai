@@ -34,3 +34,39 @@ new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["ResearchAnalystAgent", "FactCheckerAgent", "QualityControllerAgent"]
+
+[[durable_objects.bindings]]
+name = "FILE_ANALYZER"
+class_name = "FileAnalysisAgent"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["FileAnalysisAgent"]
+
+[[durable_objects.bindings]]
+name = "TASK_PLANNER"
+class_name = "TaskPlanningAgent"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["TaskPlanningAgent"]
+
+[[durable_objects.bindings]]
+name = "IMAGE_PROMPT_AGENT"
+class_name = "ImagePromptAgent"
+
+[[durable_objects.bindings]]
+name = "CHARACTER_AGENT"
+class_name = "CharacterContinuityAgent"
+
+[[durable_objects.bindings]]
+name = "DEVELOPER_AGENT"
+class_name = "DeveloperAgent"
+
+[[durable_objects.bindings]]
+name = "TASK_EXECUTOR"
+class_name = "TaskExecutionAgent"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["ImagePromptAgent", "CharacterContinuityAgent", "DeveloperAgent", "TaskExecutionAgent"]
