@@ -85,6 +85,16 @@ The separate Cloudflare Worker now defines custom specialist Durable Objects for
 Cloudflare Pages bindings are declared in the root wrangler.toml and Worker classes/migration v5 are declared in agent-orchestrator/wrangler.toml. Deploy the updated Worker and ensure the Pages Durable Object bindings are available before expecting these agents to run. The chat endpoint falls back to its existing image prompt path when the image specialist is unavailable.
 
 
+## Subscription and usage accounting foundation
+
+- A provider-neutral SQL migration defines subscription plans, user subscriptions, per-user usage events, idempotent credit consumption, and a server-only subscription upsert function.
+- Tables have RLS enabled. Customers can read only active plans, their own subscription records, and their own usage history; writes are restricted to the server role.
+- The migration is committed as a draft and has not been applied to the live Supabase database.
+- No payment provider, webhook signature verification, checkout flow, customer billing UI, prices, or active plans are configured yet.
+- Credits are intentionally finite. A fair-use subscription should have a transparent monthly allowance rather than promise technically unlimited generation.
+- Before activation, select a payment provider, implement and verify signed webhooks, seed tested plan allowances/prices, connect the server-side credit check to every billable generation endpoint, and test duplicate webhook/event handling.
+
+
 ## Image attachments
 - The composer accepts up to 3 PNG, JPG, or WEBP images per message, up to 1 MB each.
 - Images are previewed in the chat and sent as OpenAI-compatible vision message parts.
