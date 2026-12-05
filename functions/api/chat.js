@@ -228,11 +228,13 @@ export async function onRequestPost({ request, env }) {
   let selectedAgent = hasManualAgent ? requestedAgent : detectAgent(routingContext || latestUserMessage);
   let specialist = AGENTS[selectedAgent] || AGENTS.general;
 
-  if (!hasTextModel(env)) {
+  const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
+  if (!imagePrompt && !hasTextModel(env)) {
     return json({ error: "No text model is configured. Connect Ollama or enable a managed provider when OSS_ONLY is disabled.", code: "TEXT_PROVIDER_NOT_CONFIGURED" }, 503, origin);
   }
-
-  const imagePrompt = extractImageGenerationPrompt(latestUserMessage);
+  if (imagePrompt && env.OSS_ONLY === "true" && !hasComfyUI(env)) {
+    return json({ error: "وضع المصادر المفتوحة مفعّل، لكن وكيل الصور ComfyUI غير مربوط بعد.", code: "NO_OPEN_SOURCE_IMAGE_PROVIDER" }, 503, origin);
+  }
   const fastConversationalTurn = body?.stream === true && !imagePrompt && !String(body?.researchContext || "").trim() &&
     !shouldCreateTaskPlan(latestUserMessage, null) && latestUserMessage.length < 700;
 
