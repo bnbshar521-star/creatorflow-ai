@@ -19,7 +19,7 @@ The function keeps the provider key on the server. The browser endpoint is publi
 - Google-only Supabase sign-in and cloud project/conversation sync are implemented; browser storage remains an offline cache. Google OAuth must be configured in Supabase.
 - The central response uses self-hosted Ollama when OLLAMA_BASE_URL is configured. Cloudflare Workers AI remains the default fallback unless OSS_ONLY=true.
 - The first independent agent layer is now deployed as a separate Cloudflare Worker with two SQLite-backed Durable Object agents: message analysis and intent understanding.
-- Payment processing, subscriptions/credits, image/video generation, and autonomous execution agents are not implemented yet.
+- Payment processing, subscriptions/credits, video generation, and autonomous code execution are not implemented yet. Image generation has configured-provider support; the self-hosted ComfyUI adapter is available in the open-source runtime branch.
 
 
 ## CreatorFlow Studio tools
