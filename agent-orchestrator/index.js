@@ -187,6 +187,24 @@ export class FileAnalysisAgent extends DurableObject {
   }
 }
 
+
+export class TaskPlanningAgent extends DurableObject {
+  fetch(request) {
+    return runAgent(this.ctx, this.env, request, {
+      name: "task_planner",
+      maxTokens: 950,
+      systemPrompt: [
+        "You are CreatorFlow AI's Task Planning Agent.",
+        "Turn the user's goal into a practical, ordered plan. You plan only; you do not execute steps or claim that tools are available.",
+        "Use the supplied conversation context to preserve constraints and resolve references. Identify missing integrations rather than pretending they exist.",
+        "Break complex work into 2 to 7 steps, with dependencies, required capabilities, unavailable capabilities, risks, and one essential clarification if needed.",
+        "Never label a planned step as completed. Do not invent resources, credentials, files, test results, or external actions.",
+        "Return JSON keys: goal, steps (objects with id, title, description, depends_on, status=planned), required_capabilities, unavailable_capabilities, risks, clarification_needed, clarification_question."
+      ].join(" ")
+    });
+  }
+}
+
 export default {
   async fetch() {
     return new Response("Not found", { status: 404 });
