@@ -62,10 +62,10 @@ async function callAgent(namespace, actorName, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(45000)
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Builder agent request failed.");
+  if (!response.ok) throw new Error([result.error || "Builder agent request failed.", result.detail].filter(Boolean).join(": "));
   if (!result.result || result.result.parse_error) throw new Error("Builder agent returned invalid structured output.");
   return result;
 }
