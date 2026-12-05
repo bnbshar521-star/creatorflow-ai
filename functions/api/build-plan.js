@@ -63,7 +63,8 @@ async function callAgent(namespace, actorName, payload) {
   const response = await stub.fetch("https://creatorflow-agent.internal/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(45000)
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error([result.error || "Builder agent request failed.", result.detail].filter(Boolean).join(": "));
@@ -155,27 +156,50 @@ export async function onRequestPost({ request, env }) {
         draftReply: JSON.stringify({
           approved_architecture_blueprint: blueprint,
           instruction: builderKind === "app_builder"
-            ? "Implement the application in this approved blueprint. Generate complete files for a secure core user journey, including server-side authorization, validation, data access and tests where relevant. Do not claim execution or deployment."
-            : "Implement the responsive website in this approved blueprint. Generate complete semantic HTML, CSS, accessible interactions and SEO metadata. Do not invent backend behavior or claim execution or deployment."
+            ? "Implement the application in this approved blueprint. This project runs on CreatorFlow's Cloudflare Pages + Pages Functions + Supabase stack; use that stack by default and do not introduce MongoDB, Express, a separate Node server, or paid services unless the user explicitly requests them. For an online store, create a coherent working MVP slice covering catalogue, product details, search/filter, cart quantity changes, server-validated order creation, stock validation, customer order history, and admin-only product/order management. Include schema/migration files, complete endpoint files, frontend files, authorization and validation, and meaningful tests. Never output disconnected snippets or pretend a feature works when only a placeholder exists. Do not claim execution or deployment."
+            : "Implement the responsive website in this approved blueprint as complete semantic HTML, CSS and accessible interactions compatible with the existing Cloudflare Pages deployment. Do not invent backend behavior or claim execution or deployment."
         }).slice(0, 7000)
       }).then((result) => ({ ...result, builder_agent: builderKind }));
     })()
   ]);
 
-  const qualityReview = reviewOutcome.status === "fulfilled" ? reviewOutcome.value.result : {
+  const blueprintReview = reviewOutcome.status === "fulfilled" ? reviewOutcome.value.result : {
     verdict: "unavailable",
-    issues: ["The independent Builder quality review could not complete."]
+    issues: ["The independent Builder blueprint review could not complete."]
   };
   const codeGeneration = codeOutcome.status === "fulfilled" ? codeOutcome.value.result : null;
   const codeError = codeOutcome.status === "rejected" ? String(codeOutcome.reason?.message || "Code generation failed.") : null;
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
   const boundedFiles = fileValidation.files;
-  const ready = qualityReview?.verdict === "pass" && !!codeGeneration && boundedFiles.length > 0;
+
+  // Review the actual generated source files, not just the architecture blueprint.
+  const implementationReviewOutcome = boundedFiles.length
+    ? await Promise.allSettled([callAgent(env.BUILDER_QUALITY, actorName, {
+        latestUserMessage: prompt,
+        recentHistory: recentHistory.slice(-3),
+        draftReply: JSON.stringify({
+          approved_blueprint: blueprint,
+          generated_files: boundedFiles.map((file) => ({
+            path: file.path,
+            language: file.language || "",
+            purpose: file.purpose || "",
+            content: file.content.slice(0, 700)
+          })),
+          rejected_file_count: fileValidation.rejected
+        }).slice(0, 9000)
+      })])
+    : [{ status: "rejected", reason: new Error("No valid source files were generated.") }];
+  const qualityReview = implementationReviewOutcome[0]?.status === "fulfilled"
+    ? implementationReviewOutcome[0].value.result
+    : { ...blueprintReview, verdict: "unavailable", issues: ["Generated source files could not be independently reviewed."] };
+  const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
+    codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0;
 
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
     project_type: blueprint.project_type || "web_application",
+    builder_kind: detectBuilderKind(prompt, blueprint.project_type),
     blueprint,
     quality_review: qualityReview,
     code_generation: codeGeneration ? {
@@ -196,6 +220,6 @@ export async function onRequestPost({ request, env }) {
     files_saved: false,
     tests_executed: false,
     deployed: false,
-    note: "The Builder returns a reviewed blueprint and generated source files. Files are not yet written to a repository, executed, or deployed; those require separate workspace and runtime stages."
+    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, execution, automated tests, preview, and production deployment are separate stages and are not claimed as completed here."
   }, 200, origin);
 }
