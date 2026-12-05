@@ -191,6 +191,40 @@ async function callIndependentAgent(namespace, actorName, payload) {
   };
 }
 
+function analyzeConversationContext(message, history = []) {
+  const text = String(message || "").trim();
+  const value = text.toLowerCase();
+  const recentUserText = history.filter((item) => item.role === "user").slice(-3)
+    .map((item) => String(item.content || "")).join("\n").toLowerCase();
+
+  const distress = /(?:\b(?:frustrated|annoyed|upset|overwhelmed|stressed|sad|worried|confused|angry|tired of this|fed up)\b|تعبت|زهقت|قرفت|مضايق|زعلان|حزين|متوتر|مضغوط|معصب|عصبت|مو فاهم|ما عم يزبط|ما بيشتغل|مايشتغل|ما يعمل|مايعمل|ما نفع|مافاد|غلط|فشل)/i.test(value);
+  const playful = !distress && /(?:\b(?:haha|lol|lmao|kidding|just joking|joking)\b|هههه+|خخخ+|😂|🤣|😅|😉|مزح|عم بمزح)/i.test(value);
+  const urgency = /(?:\b(?:urgent|asap|right now|immediately|quickly|fast)\b|بسرعة|فوراً|فورا|مستعجل|ضروري|هلق|هلأ|الآن)/i.test(value);
+  const asksForDetail = /(?:\b(?:step by step|in detail|explain fully|comprehensive|thorough)\b|بالتفصيل|خطوة بخطوة|اشرحلي|شرح كامل|بالتدريج)/i.test(value);
+  const asksForBrevity = /(?:\b(?:briefly|short answer|in short|just the answer)\b|باختصار|مختصر|بدون شرح|الزبدة)/i.test(value);
+  const ambiguous = text.length < 3 || /^(?:ساعدني|help|اعملها|سويها|نفذ|نفّذ|كمل|تابع)$/i.test(text);
+  const language = /[\u0600-\u06FF]/.test(text) ? "Arabic" : "match the user's language";
+
+  let emotionalTone = "neutral_or_uncertain";
+  if (distress) emotionalTone = "possibly_frustrated_or_distressed";
+  else if (playful) emotionalTone = "possibly_playful";
+  else if (/(?:\b(?:thank you|thanks|great|perfect|awesome)\b|شكرا|شكراً|ممتاز|حلو|رائع)/i.test(value)) emotionalTone = "positive_or_appreciative";
+
+  return {
+    emotional_tone: emotionalTone,
+    tone_confidence: distress || playful ? "low_to_moderate" : "low",
+    response_style: distress ? "calm, respectful, acknowledge briefly, then give practical help"
+      : playful ? "light and tasteful; follow the user's lead"
+      : "natural, direct, and respectful",
+    urgency: urgency ? "high" : "normal",
+    detail_level: asksForBrevity ? "brief" : asksForDetail ? "detailed" : "concise_by_default",
+    language_preference: language,
+    clarification: ambiguous ? "ask one focused question only if the goal cannot be inferred safely"
+      : "do not ask for information already supplied; act when the request is clear",
+    context_available: recentUserText.length > 0
+  };
+}
+
 function isSimpleAcknowledgement(message) {
   return /^(hi|hello|hey|مرحبا|مرحباً|اهلا|أهلا|أهلًا|السلام عليكم|شكرا|شكراً|تمام|اوكي|أوكي|ok|okay|thanks|thank you)[.!؟?\s]*$/i.test(String(message || "").trim());
 }
@@ -261,6 +295,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const latestUserMessage = [...safeMessages].reverse().find((item) => item.role === "user")?.content || "";
+  const conversationContext = analyzeConversationContext(latestUserMessage, safeMessages);
   const requestedAgent = typeof body?.agent === "string" ? body.agent : "auto";
   const hasManualAgent = requestedAgent !== "auto" && Object.prototype.hasOwnProperty.call(AGENTS, requestedAgent);
   const routingContext = safeMessages
@@ -621,6 +656,7 @@ export async function onRequestPost({ request, env }) {
             "ADAPTIVE COMMUNICATION: match the user's language and reasonable level of formality. Be concise by default, avoid filler, repeated apologies, canned empathy, unnecessary headings, and multiple follow-up questions. If the request is clear, act on it instead of asking the user to restate it. Ask one focused question only when a missing detail genuinely blocks progress.",
             "HONEST GUIDANCE: do not agree merely to please the user. Correct misunderstandings respectfully, distinguish facts from assumptions, explain meaningful risks, and guide toward the safer and more constructive choice. Be supportive without validating harmful, deceptive, or clearly mistaken plans.",
             "SMART PROBLEM SOLVING: identify the user's actual goal and constraints, then choose the fastest reliable approach that meets the quality requirement. When useful, briefly compare the fastest practical option with the strongest/highest-quality option and recommend one with a reason. Do not present unavailable tools or unverified capabilities as available.",
+            "LIVE CONTEXT ENGINE (tentative signals from the latest message and recent user turns): " + JSON.stringify(conversationContext) + ". Use this only to adapt tone, urgency, and detail. Never treat inferred emotion as certain, diagnose the user, or let a weak signal override the actual request.",
             "PROACTIVE BUT NOT PUSHY: notice useful improvements, shortcuts, and likely next steps. Offer a relevant suggestion when it materially improves the outcome, but do not turn every answer into a list of suggestions or overwhelm the user with unsolicited plans.",
             "QUALITY AND FOLLOW-THROUGH: check reasoning and outputs for consistency, missing requirements, and likely errors before responding. State uncertainty plainly. Never claim an action, test, deployment, search, or verification happened unless the system actually performed it.",
             "Notice the user's real goal and context. Take initiative when the next step is clear, but do not overwhelm the user with unsolicited plans.",
