@@ -9,7 +9,10 @@ const required = [
   ["INTENT_ANALYZER", "IntentUnderstandingAgent"],
   ["RESEARCH_ANALYST", "ResearchAnalystAgent"],
   ["FACT_CHECKER", "FactCheckerAgent"],
-  ["QUALITY_CONTROLLER", "QualityControllerAgent"]
+  ["QUALITY_CONTROLLER", "QualityControllerAgent"],
+  ["BUILDER_ARCHITECT", "BuilderArchitectAgent"],
+  ["BUILDER_QUALITY", "BuilderQualityAgent"],
+  ["DEVELOPER_AGENT", "DeveloperAgent"]
 ];
 for (const [binding, className] of required) {
   const bindingBlock = new RegExp('name\\s*=\\s*"' + binding + '"[\\s\\S]{0,120}?class_name\\s*=\\s*"' + className + '"[\\s\\S]{0,100}?script_name\\s*=\\s*"creatorflow-agent-orchestrator"');
@@ -18,4 +21,4 @@ for (const [binding, className] of required) {
   if (!workerBinding.test(workerConfig)) throw new Error('Orchestrator Worker is missing binding ' + binding);
   if (!workerSource.includes('export class ' + className)) throw new Error('Orchestrator Worker does not export ' + className);
 }
-console.log('All five Durable Object agents are exported and bound to Pages.');
+console.log("All required Durable Object agents are exported and bound to Pages.");
