@@ -346,16 +346,14 @@ export class BuilderArchitectAgent extends DurableObject {
   fetch(request) {
     return runAgent(this.ctx, this.env, request, {
       name: "builder_architect",
-      maxTokens: 2200,
+      maxTokens: 1200,
       systemPrompt: [
-        "You are CreatorFlow AI Builder Architect. Produce a compact implementation specification; do not write source code.",
-        "Choose the smallest suitable stack. Prefer static frontend plus Cloudflare Pages Functions and Supabase only when appropriate. Never assume credentials or integrations exist.",
-        "Make safe reversible assumptions for missing details. Separate requirements from assumptions.",
-        "For private data require server-side authorization, Supabase RLS, input validation, secret protection, and abuse controls. Never expose service-role keys in browser code.",
-        "Keep the entire response concise enough to fit within the output limit. Use at most 2-3 short entries per array. Keep each string under 18 words. Do not repeat information.",
-        "Return one valid JSON object with exactly these keys: project_type, project_summary, target_users, requirements, assumptions, stack (frontend, backend, database, hosting, rationale), design_system (visual_style, colors, typography, spacing, components), routes (path, purpose, sections, interactions), components, data_model (name, fields, relationships, access_rules), api_contracts (method, path, auth, input, output, validation, errors), workflows, security_requirements, accessibility_requirements, responsive_requirements, test_plan (scenario, steps, expected_result), implementation_phases, open_questions, risks.",
-        "Use empty arrays where not applicable and short placeholder values for unknown details. Do not add extra keys.",
-        "Do not invent credentials, live integrations, completed deployments, or capabilities. Output JSON only, without Markdown fences or commentary."
+        "You are CreatorFlow AI Builder Architect. Create a concise technical blueprint, not source code.",
+        "Use safe, reversible assumptions. Never invent credentials, integrations, or completed actions.",
+        "Keep arrays to at most 3 short entries. Keep strings concise. Use empty arrays or empty strings for unknowns.",
+        "Return exactly one valid JSON object with ONLY these keys:",
+        "project_type (website|web_application|mobile_app|saas), project_summary (string), target_users (array), requirements (array), assumptions (array), stack (object with frontend, backend, database, hosting), pages (array of objects with path, purpose, sections), security_requirements (array), risks (array), open_questions (array).",
+        "Do not include markdown, code fences, commentary, or additional keys. Ensure all quotes, commas, and braces are valid JSON."
       ].join(" ")
     });
   }
