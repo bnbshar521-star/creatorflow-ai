@@ -21,7 +21,7 @@ function reply(data, status = 200, origin = "") {
 function allowedOrigin(origin) {
   return !origin || origin === ALLOWED_ORIGIN || /^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin);
 }
-function safePath(value) {
+export function safePath(value) {
   const path = typeof value === "string" ? value.trim() : "";
   if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\") ||
       /[\u0000-\u001f]/.test(path) ||
@@ -32,6 +32,21 @@ function safePath(value) {
 function mimeFor(path) {
   const ext = path.split(".").pop().toLowerCase();
   return ({ html:"text/html", css:"text/css", js:"text/javascript", mjs:"text/javascript", json:"application/json", svg:"image/svg+xml", md:"text/markdown", txt:"text/plain", xml:"application/xml" })[ext] || "text/plain";
+}
+export function validateWorkspaceFiles(rawFiles) {
+  if (!Array.isArray(rawFiles) || rawFiles.length < 1 || rawFiles.length > MAX_FILES) return { error: "Provide between 1 and 20 project files." };
+  const seen = new Set();
+  const files = [];
+  let total = 0;
+  for (const file of rawFiles) {
+    const path = typeof file?.path === "string" ? file.path.trim() : "";
+    const content = typeof file?.content === "string" ? file.content : "";
+    if (!safePath(path) || !content || content.length > MAX_FILE_CHARS || seen.has(path)) return { error: "A project file has an unsafe path, duplicate name, empty content, or exceeds the 30,000 character limit." };
+    seen.add(path); total += content.length;
+    files.push({ path, content, mime_type: mimeFor(path) });
+  }
+  if (total > MAX_TOTAL_CHARS) return { error: "The project exceeds the 120,000 character workspace limit." };
+  return { files, total };
 }
 async function currentGoogleUser(request, origin) {
   const auth = request.headers.get("Authorization") || "";
@@ -109,18 +124,9 @@ export async function onRequestPost({ request }) {
   const projectId = typeof body?.project_id === "string" ? body.project_id : "";
   const rawFiles = Array.isArray(body?.files) ? body.files : [];
   if (!name && !projectId) return reply({error:"A project name is required."},400,origin);
-  if (!rawFiles.length || rawFiles.length > MAX_FILES) return reply({error:"Provide between 1 and 20 project files."},400,origin);
-  const seen = new Set();
-  const files = [];
-  let total = 0;
-  for (const file of rawFiles) {
-    const path = typeof file?.path === "string" ? file.path.trim() : "";
-    const content = typeof file?.content === "string" ? file.content : "";
-    if (!safePath(path) || !content || content.length > MAX_FILE_CHARS || seen.has(path)) return reply({error:"A project file has an unsafe path, duplicate name, empty content, or exceeds the 30,000 character limit.",code:"INVALID_PROJECT_FILE"},400,origin);
-    seen.add(path); total += content.length;
-    files.push({path,content,mime_type:mimeFor(path)});
-  }
-  if (total > MAX_TOTAL_CHARS) return reply({error:"The project exceeds the 120,000 character workspace limit."},413,origin);
+  const validation = validateWorkspaceFiles(rawFiles);
+  if (validation.error) return reply({error:validation.error,code:"INVALID_PROJECT_FILES"},400,origin);
+  const files = validation.files;
   try {
     let project;
     if (projectId) {
@@ -132,6 +138,15 @@ export async function onRequestPost({ request }) {
       const created = await rest("projects?select=id,name,brief,created_at,updated_at",auth.token,"POST",{user_id:auth.user.id,name,brief},"return=representation");
       project = Array.isArray(created) ? created[0] : null;
       if (!project?.id) throw new Error("Project record was not returned.");
+    }
+    if (projectId) {
+      const existing = await rest(`project_files?project_id=eq.${encodeURIComponent(project.id)}&select=path,content&limit=21`,auth.token);
+      const merged = new Map((Array.isArray(existing) ? existing : []).map(file => [file.path,file.content]));
+      for (const file of files) merged.set(file.path,file.content);
+      const totalAfterSave = [...merged.values()].reduce((sum,content)=>sum+String(content).length,0);
+      if (merged.size > MAX_FILES || totalAfterSave > MAX_TOTAL_CHARS) {
+        return reply({error:"This project would exceed the workspace limit of 20 files or 120,000 characters."},413,origin);
+      }
     }
     const rows = files.map(file=>({project_id:project.id,user_id:auth.user.id,...file}));
     await rest("project_files?on_conflict=project_id%2Cpath",auth.token,"POST",rows,"resolution=merge-duplicates,return=minimal");
@@ -157,8 +172,10 @@ export async function onRequestPatch({ request }) {
   try {
     const owned = await rest(`projects?id=eq.${encodeURIComponent(projectId)}&select=id&limit=1`,auth.token);
     if (!Array.isArray(owned) || !owned.length) return reply({error:"Project not found."},404,origin);
-    const rows = await rest(`project_files?project_id=eq.${encodeURIComponent(projectId)}&path=eq.${encodeURIComponent(path)}&select=path`,auth.token);
-    if (!Array.isArray(rows) || !rows.length) return reply({error:"File not found."},404,origin);
+    const rows = await rest(`project_files?project_id=eq.${encodeURIComponent(projectId)}&select=path,content&limit=21`,auth.token);
+    if (!Array.isArray(rows) || !rows.some(file=>file.path===path)) return reply({error:"File not found."},404,origin);
+    const totalAfterSave = rows.reduce((sum,file)=>sum+(file.path===path?content:String(file.content||"")).length,0);
+    if (rows.length > MAX_FILES || totalAfterSave > MAX_TOTAL_CHARS) return reply({error:"This edit would exceed the workspace size limit."},413,origin);
     await rest(`project_files?project_id=eq.${encodeURIComponent(projectId)}&path=eq.${encodeURIComponent(path)}`,auth.token,"PATCH",{content,mime_type:mimeFor(path)},"return=minimal");
     return reply({saved:true,path},200,origin);
   } catch (error) {
