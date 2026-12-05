@@ -90,7 +90,7 @@ const AGENTS = {
   }
 };
 
-function detectAgent(text) {
+export function detectAgent(text) {
   const value = String(text || "").toLowerCase();
   const rules = [
     ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
