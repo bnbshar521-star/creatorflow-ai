@@ -59,6 +59,10 @@ class_name = "BuilderArchitectAgent"
 name = "BUILDER_QUALITY"
 class_name = "BuilderQualityAgent"
 
+[[durable_objects.bindings]]
+name = "WEBSITE_BUILDER"
+class_name = "WebsiteBuilderAgent"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MessageAnalysisAgent", "IntentUnderstandingAgent"]
