@@ -46,3 +46,15 @@ docker compose -f compose.yaml down
 \`\`\`
 
 Model data remains in the Docker volume. To remove the downloaded model as well, use docker compose -f compose.yaml down -v.
+
+## Connect the local gateway to a preview deployment
+
+For a short connectivity test, install `cloudflared` on the same computer and run:
+
+```bash
+cloudflared tunnel --url http://localhost:8787
+```
+
+Cloudflare prints a temporary HTTPS hostname. It changes when the quick tunnel is restarted, so it is for testing only. Put that hostname (without a trailing slash) in the **preview** Pages variable `OLLAMA_BASE_URL`, and set `OLLAMA_API_KEY` to the same secret used by the gateway. Keep `OSS_ONLY=true` so the application does not silently switch to a metered hosted model.
+
+For a permanent setup, create a named Cloudflare Tunnel in the Cloudflare dashboard, route a hostname you control to `http://localhost:8787`, and run the tunnel as a service on the model computer. Keep the gateway token enabled; never expose the Ollama port itself. Test preview first. Production must remain unchanged until the end-to-end chat test passes.
