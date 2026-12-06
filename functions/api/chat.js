@@ -417,14 +417,22 @@ export async function onRequestPost({ request, env }) {
         // specialist invocation with isolated execution state. Keep a bounded
         // model fallback for deployments where the binding is not yet present.
         let parsedPlan = null;
+        let plannerUsed = false;
         if (env.TASK_PLANNER) {
-          const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, actorName, plannerPayload);
-          if (plannerOutcome?.status === "completed" && plannerOutcome.result && typeof plannerOutcome.result === "object") {
-            parsedPlan = plannerOutcome.result;
-            independentAgents.results.task_planner = plannerOutcome;
-            independentAgents.used.push("task_planner");
+          try {
+            const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, actorName, plannerPayload);
+            if (plannerOutcome?.status === "completed" && plannerOutcome.result &&
+                typeof plannerOutcome.result === "object" && !plannerOutcome.result.parse_error) {
+              parsedPlan = plannerOutcome.result;
+              independentAgents.results.task_planner = plannerOutcome;
+              if (!independentAgents.used.includes("task_planner")) independentAgents.used.push("task_planner");
+              plannerUsed = true;
+            }
+          } catch {
+            // Use the central model as a bounded fallback if the specialist is unavailable.
           }
-        } else {
+        }
+        if (!parsedPlan) {
           const planResult = await runTextModel(env, {
             messages: [
               { role: "system", content: [
@@ -440,6 +448,12 @@ export async function onRequestPost({ request, env }) {
           });
           const rawPlan = planResult && (planResult.response || (planResult.choices && planResult.choices[0] && planResult.choices[0].message && planResult.choices[0].message.content)) || "";
           parsedPlan = parsePlannerPlan(rawPlan);
+          if (!plannerUsed) {
+            independentAgents.results.task_planner = {
+              agent: "task_planner",
+              status: parsedPlan ? "fallback_completed" : "unavailable"
+            };
+          }
         }
         if (parsedPlan && typeof parsedPlan.goal === "string" && Array.isArray(parsedPlan.steps)) {
           taskPlan = {
