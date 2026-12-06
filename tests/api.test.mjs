@@ -477,6 +477,13 @@ test("health diagnostics probe Ollama and report readiness without exposing secr
         BUILD_TASKS: {},
         BUILDER_ARCHITECT: {},
         BUILDER_QUALITY: {},
+        WEBSITE_BUILDER: {},
+        APP_BUILDER: {},
+        MESSAGE_ANALYZER: {},
+        INTENT_ANALYZER: {},
+        TASK_PLANNER: {},
+        FACT_CHECKER: {},
+        QUALITY_CONTROLLER: {},
         SEARCH_DB: {},
         SEARXNG_BASE_URL: "https://search.example.com"
       }
