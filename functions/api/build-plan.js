@@ -317,7 +317,8 @@ export async function onRequestPost({ request, env }) {
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
     project_type: blueprint.project_type || "web_application",
-    builder_kind: builderKind,\n    implementation_checks: implementationChecks,
+    builder_kind: builderKind,
+    implementation_checks: implementationChecks,
     blueprint,
     quality_review: qualityReview,
     code_generation: codeGeneration ? {
