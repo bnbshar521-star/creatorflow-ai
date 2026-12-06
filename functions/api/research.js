@@ -67,6 +67,60 @@ function normalizeTavilyResults(items) {
     publishedDate: String(item.published_date || item.publishedDate || "").slice(0, 80)
   })).filter((item) => /^https?:\/\//i.test(item.url));
 }
+
+function decodeHtml(value) {
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+function stripHtml(value) {
+  return decodeHtml(String(value || "").replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " "))
+    .replace(/\\s+/g, " ").trim();
+}
+function parseDuckDuckGo(html) {
+  const results = [];
+  const blocks = String(html || "").split(/class=["']result__body["']/i).slice(1);
+  for (const block of blocks) {
+    const anchor = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/i);
+    if (!anchor) continue;
+    let url = decodeHtml(anchor[1]);
+    try {
+      const parsed = new URL(url, "https://duckduckgo.com");
+      url = parsed.searchParams.get("uddg") || parsed.href;
+      url = decodeURIComponent(url);
+    } catch {}
+    if (!/^https?:\\/\\//i.test(url)) continue;
+    const snippetMatch = block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+    results.push({
+      title: stripHtml(anchor[2]).slice(0, 240),
+      url,
+      content: stripHtml(snippetMatch?.[1] || "").slice(0, 1400),
+      publishedDate: ""
+    });
+    if (results.length >= 5) break;
+  }
+  return results;
+}
+async function searchDuckDuckGo(query) {
+  const url = new URL("https://html.duckduckgo.com/html/");
+  url.searchParams.set("q", query);
+  const response = await fetch(url, {
+    headers: {
+      "Accept": "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9",
+      "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)"
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("DuckDuckGo returned an error.");
+  const html = await response.text();
+  const results = parseDuckDuckGo(html);
+  if (!results.length) throw new Error("DuckDuckGo returned no usable results.");
+  return results;
+}
+
 function internalQuery(query) {
   return query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.slice(0, 12) || [];
 }
@@ -160,6 +214,16 @@ export async function onRequestPost({ request, env }) {
     } catch {
       providerFailures.push("Google Search could not be reached.");
     }
+  }
+
+
+  // Keyless live search fallback. Unlike public SearXNG instances, this uses
+  // DuckDuckGo's HTML results endpoint and parses only result links/snippets.
+  try {
+    const results = await searchDuckDuckGo(query);
+    return reply({ provider: "DuckDuckGo", results }, 200, origin);
+  } catch {
+    providerFailures.push("DuckDuckGo could not return usable results.");
   }
 
   if (env.SEARXNG_BASE_URL) {
