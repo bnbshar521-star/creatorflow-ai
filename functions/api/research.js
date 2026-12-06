@@ -1,3 +1,4 @@
+import { normalizeServiceBaseUrl } from "../lib/open-source-runtime.js";
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
@@ -118,7 +119,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Optional provider fallbacks remain disabled unless an operator configures one.
-  if (env.TAVILY_API_KEY) {
+  if (env.OSS_ONLY !== "true" && env.TAVILY_API_KEY) {
     try {
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
@@ -141,7 +142,7 @@ export async function onRequestPost({ request, env }) {
 
   const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
-  if (googleKey && googleEngine) {
+  if (env.OSS_ONLY !== "true" && googleKey && googleEngine) {
     try {
       const url = new URL("https://www.googleapis.com/customsearch/v1");
       url.searchParams.set("key", googleKey);
@@ -164,11 +165,16 @@ export async function onRequestPost({ request, env }) {
 
   if (env.SEARXNG_BASE_URL) {
     try {
-      const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
+      const base = normalizeServiceBaseUrl(env.SEARXNG_BASE_URL);
       const url = new URL(base + "/search");
       url.searchParams.set("format", "json");
       url.searchParams.set("q", query);
-      const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+      const searchHeaders = { Accept: "application/json" };
+      if (env.SEARXNG_ACCESS_CLIENT_ID && env.SEARXNG_ACCESS_CLIENT_SECRET) {
+        searchHeaders["CF-Access-Client-Id"] = env.SEARXNG_ACCESS_CLIENT_ID;
+        searchHeaders["CF-Access-Client-Secret"] = env.SEARXNG_ACCESS_CLIENT_SECRET;
+      }
+      const response = await fetch(url, { headers: searchHeaders, redirect: "error", signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
       if (response.ok) {
         const results = normalizeSearxResults(data.results);

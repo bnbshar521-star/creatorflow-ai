@@ -1,4 +1,5 @@
 // Authenticated Builder endpoint: architecture, quality review, and real source-code generation.
+import { runBuilderSandbox } from "../lib/builder-runner.js";
 // This returns code as data; it does not write files to a repository or deploy a project.
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
@@ -22,6 +23,13 @@ function json(data, status = 200, origin = "") {
 
 export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
+}
+
+export function canUseOpenSourceBuilder(env = {}) {
+  // Strict OSS mode is enabled only when a self-hosted endpoint is configured
+  // and an operator has explicitly confirmed that the specialist runtime is ready.
+  return env.OSS_ONLY !== "true" ||
+    (Boolean(env.OLLAMA_BASE_URL) && env.OSS_SPECIALISTS_READY === "true");
 }
 
 export function detectBuilderKind(prompt, projectType = "") {
@@ -53,6 +61,31 @@ export function validateBuilderFiles(rawFiles) {
   const totalCharacters = accepted.reduce((sum, file) => sum + file.content.length, 0);
   const files = totalCharacters <= 120000 ? accepted : [];
   return { files, rejected: Math.max(0, (Array.isArray(rawFiles) ? rawFiles.length : 0) - files.length), totalCharacters };
+}
+
+
+export function inspectBuilderOutput(files, builderKind = "website_builder") {
+  const paths = (Array.isArray(files) ? files : []).map(file => String(file?.path || "").toLowerCase());
+  const hasHtmlEntry = paths.some(path => path === "index.html" || path.endsWith("/index.html") ||
+    path === "app.html" || path.endsWith("/app.html") || path === "home.html" || path.endsWith("/home.html"));
+  const hasPackageManifest = paths.includes("package.json");
+  const hasSourceEntry = paths.some(path => {
+    const base = path.split("/").pop();
+    return /^(main|app|index)\.(js|ts|jsx|tsx)$/.test(base);
+  });
+  const hasTestArtifact = paths.some(path => path.startsWith("tests/") || path.includes("/tests/") ||
+    path.startsWith("__tests__/") || path.includes("/__tests__/") || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path));
+  const entrypointPresent = hasHtmlEntry || (hasPackageManifest && hasSourceEntry);
+  const warnings = [];
+  if (!entrypointPresent) warnings.push("No recognizable runnable entry point was found.");
+  if (!hasTestArtifact) warnings.push("No test files were included; execution tests are still required.");
+  if (!hasPackageManifest && builderKind === "app_builder") warnings.push("No package manifest was included; install/build steps may need manual setup.");
+  return {
+    entrypoint_present: entrypointPresent,
+    test_artifacts_present: hasTestArtifact,
+    package_manifest_present: hasPackageManifest,
+    warnings
+  };
 }
 
 async function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
@@ -98,8 +131,11 @@ export async function onRequestPost({ request, env }) {
     (Array.isArray(user?.identities) && user.identities.some((identity) => identity.provider === "google"));
   if (!user?.id || !isGoogleUser) return json({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin);
 
-  if (env.OSS_ONLY === "true") {
-    return json({ error: "The self-hosted coding agent is not connected yet. The Builder will not use managed agents while OSS_ONLY is enabled.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
+  if (!canUseOpenSourceBuilder(env)) {
+    return json({
+      error: "The self-hosted coding model is not configured and verified yet. The Builder will not use managed agents while OSS_ONLY is enabled.",
+      code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED"
+    }, 503, origin);
   }
 
   let body;
@@ -252,6 +288,8 @@ export async function onRequestPost({ request, env }) {
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
   const boundedFiles = fileValidation.files;
+  const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+  const implementationChecks = inspectBuilderOutput(boundedFiles, builderKind);
 
   // Review the actual generated source files, not just the architecture blueprint.
   const implementationReviewOutcome = boundedFiles.length
@@ -275,12 +313,22 @@ export async function onRequestPost({ request, env }) {
     ? implementationReviewOutcome[0].value.result
     : { ...blueprintReview, verdict: "unavailable", issues: ["Generated source files could not be independently reviewed."] };
   const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
-    codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0;
+    codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0 &&
+    implementationChecks.entrypoint_present;
+  let runtimeTest = { status: "not_run", tests_passed: 0, tests_failed: 0, detail: "No isolated runner is configured." };
+  if (boundedFiles.length) {
+    try {
+      runtimeTest = await runBuilderSandbox(env, boundedFiles, builderKind);
+    } catch (error) {
+      runtimeTest = { status: "error", tests_passed: 0, tests_failed: 0, detail: String(error?.message || "Isolated test failed.").slice(0, 220) };
+    }
+  }
 
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
     project_type: blueprint.project_type || "web_application",
-    builder_kind: detectBuilderKind(prompt, blueprint.project_type),
+    builder_kind: builderKind,
+    implementation_checks: implementationChecks,
     blueprint,
     quality_review: qualityReview,
     code_generation: codeGeneration ? {
@@ -299,8 +347,8 @@ export async function onRequestPost({ request, env }) {
     ready_for_review: ready,
     file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
     files_saved: false,
-    tests_executed: false,
+    tests_executed: runtimeTest.status === "passed" || runtimeTest.status === "failed",
     deployed: false,
-    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, execution, automated tests, preview, and production deployment are separate stages and are not claimed as completed here."
+    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, isolated execution, preview, and production deployment are separate stages. The tested flag is true only when the external isolated runner reports a pass."
   }, 200, origin);
 }

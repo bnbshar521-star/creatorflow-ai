@@ -204,6 +204,21 @@ async function callTaskRpc(env, functionName, args) {
   return response.json();
 }
 
+export function canUseSpecialistWorker(env = {}) {
+  // In strict OSS mode, require both a configured self-hosted model endpoint
+  // and an explicit operational readiness flag. A model name alone is not
+  // proof that an inference server is reachable.
+  return env.OSS_ONLY !== "true" ||
+    (Boolean(env.OLLAMA_BASE_URL) && env.OSS_SPECIALISTS_READY === "true");
+}
+
+async function invokeIndependentAgent(env, namespace, actorName, payload, timeoutMs = 12000) {
+  if (!canUseSpecialistWorker(env)) {
+    throw new Error("Specialist worker is not yet confirmed on the self-hosted OSS runtime.");
+  }
+  return callIndependentAgent(namespace, actorName, payload, timeoutMs);
+}
+
 async function callIndependentAgent(namespace, actorName, payload, timeoutMs = 12000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Agent namespace is not configured.");
@@ -388,7 +403,7 @@ export async function onRequestPost({ request, env }) {
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
-  const hasIndependentAgentBindings = env.OSS_ONLY !== "true" && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
+  const hasIndependentAgentBindings = canUseSpecialistWorker(env) && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
   if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage) && !fastConversationalTurn) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
@@ -400,10 +415,10 @@ export async function onRequestPost({ request, env }) {
       researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
     };
     const [analysisOutcome, intentOutcome, researchOutcome] = await Promise.allSettled([
-      callIndependentAgent(env.MESSAGE_ANALYZER, actorName, agentPayload),
-      callIndependentAgent(env.INTENT_ANALYZER, actorName, agentPayload),
+      invokeIndependentAgent(env, env.MESSAGE_ANALYZER, actorName, agentPayload),
+      invokeIndependentAgent(env, env.INTENT_ANALYZER, actorName, agentPayload),
       agentPayload.researchContext && env.RESEARCH_ANALYST
-        ? callIndependentAgent(env.RESEARCH_ANALYST, actorName, agentPayload)
+        ? invokeIndependentAgent(env, env.RESEARCH_ANALYST, actorName, agentPayload)
         : Promise.resolve(null)
     ]);
     if (analysisOutcome.status === "fulfilled") {
@@ -448,7 +463,7 @@ export async function onRequestPost({ request, env }) {
         let plannerUsed = false;
         if (env.TASK_PLANNER) {
           try {
-            const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, actorName, plannerPayload);
+            const plannerOutcome = await invokeIndependentAgent(env, env.TASK_PLANNER, actorName, plannerPayload);
             if (plannerOutcome?.status === "completed" && isValidPlannerPlan(plannerOutcome.result) &&
                 !plannerOutcome.result.parse_error) {
               parsedPlan = plannerOutcome.result;
@@ -511,7 +526,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
-  if (env.OSS_ONLY !== "true" && ["builder", "website_builder", "app_builder"].includes(selectedAgent) && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+  if (canUseSpecialistWorker(env) && ["builder", "website_builder", "app_builder"].includes(selectedAgent) && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
@@ -521,17 +536,17 @@ export async function onRequestPost({ request, env }) {
       conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : ""
     };
     try {
-      const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload, 45000);
+      const architecture = await invokeIndependentAgent(env, env.BUILDER_ARCHITECT, builderActorName, builderPayload, 45000);
       if (architecture?.result && typeof architecture.result === "object" && !architecture.result.parse_error) {
         const blueprint = architecture.result;
         const [reviewOutcome, codeOutcome] = await Promise.allSettled([
-          callIndependentAgent(env.BUILDER_QUALITY, builderActorName, {
+          invokeIndependentAgent(env, env.BUILDER_QUALITY, builderActorName, {
             latestUserMessage,
             recentHistory: safeMessages.slice(-4),
             draftReply: JSON.stringify(blueprint).slice(0, 7000)
           }, 90000),
           (selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER)
-            ? callIndependentAgent(selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
+            ? invokeIndependentAgent(env, selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
                 latestUserMessage,
                 recentHistory: safeMessages.slice(-3),
                 conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1000) : "",
@@ -589,7 +604,7 @@ export async function onRequestPost({ request, env }) {
   // Dispatch the primary specialist and up to two complementary specialists
   // concurrently. The central model receives all structured findings and
   // remains responsible for resolving conflicts and producing one answer.
-  if (env.OSS_ONLY !== "true" && !imagePrompt) {
+  if (canUseSpecialistWorker(env) && !imagePrompt) {
     const specialistBindings = {
       file_analysis: ["FILE_ANALYZER", "file_analysis"],
       character: ["CHARACTER_AGENT", "character_continuity"],
@@ -616,7 +631,7 @@ export async function onRequestPost({ request, env }) {
         const [binding, resultKey] = specialistBindings[agent];
         const namespace = env[binding];
         if (!namespace) return { agent, resultKey, status: "not_configured" };
-        const outcome = await callIndependentAgent(namespace, actorName, {
+        const outcome = await invokeIndependentAgent(env, namespace, actorName, {
           latestUserMessage,
           recentHistory: safeMessages.slice(-8),
           conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
@@ -643,11 +658,11 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Persist resumable checkpoints for complex work. This agent coordinates; it does not perform external actions.
-  if (env.OSS_ONLY !== "true" && ["ready", "builder_blueprint_ready"].includes(taskPlan.status) && env.TASK_EXECUTOR) {
+  if (canUseSpecialistWorker(env) && ["ready", "builder_blueprint_ready"].includes(taskPlan.status) && env.TASK_EXECUTOR) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     try {
-      const checkpointOutcome = await callIndependentAgent(env.TASK_EXECUTOR, verifiedUser.id + ":" + conversationId, {
+      const checkpointOutcome = await invokeIndependentAgent(env, env.TASK_EXECUTOR, verifiedUser.id + ":" + conversationId, {
         latestUserMessage,
         recentHistory: safeMessages.slice(-8),
         conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : "",
@@ -664,9 +679,9 @@ export async function onRequestPost({ request, env }) {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
-      if (env.OSS_ONLY !== "true" && env.IMAGE_PROMPT_AGENT) {
+      if (canUseSpecialistWorker(env) && env.IMAGE_PROMPT_AGENT) {
         try {
-          const optimized = await callIndependentAgent(env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
+          const optimized = await invokeIndependentAgent(env, env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
             latestUserMessage,
             draftReply: imagePrompt,
             recentHistory: safeMessages.slice(-4)
@@ -795,7 +810,7 @@ export async function onRequestPost({ request, env }) {
         ...safeMessages
       ];
 
-    if (fastConversationalTurn && !env.OLLAMA_BASE_URL && env.AI) {
+    if (fastConversationalTurn && env.OSS_ONLY !== "true" && !env.OLLAMA_BASE_URL && env.AI) {
       const modelStream = await env.AI.run(MODEL, {
         messages: modelMessages,
         temperature: 0.45,
@@ -846,7 +861,7 @@ export async function onRequestPost({ request, env }) {
               }
               buffer += decoder.decode();
               if (buffer.trim()) handleSseLine(buffer);
-              if (!fullReply.trim()) throw new Error("Workers AI returned an empty stream.");
+              if (!fullReply.trim()) throw new Error("The configured AI model returned an empty stream.");
               if (task?.id) {
                 await callTaskRpc(env, "transition_agent_task", {
                   p_task_id: task.id,
@@ -870,7 +885,7 @@ export async function onRequestPost({ request, env }) {
                   });
                 } catch {}
               }
-              send({ type: "error", error: "Workers AI could not complete this response. Please try again." });
+              send({ type: "error", error: "The configured AI model could not complete this response. Please try again." });
               controller.close();
             } finally {
               try { reader.releaseLock(); } catch {}
@@ -890,7 +905,7 @@ export async function onRequestPost({ request, env }) {
 
     let reply = result?.response || result?.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) {
-      return json({ error: "Workers AI returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
+      return json({ error: "The configured AI model returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
     }
 
     let reviewStatus = "not_configured";
@@ -906,8 +921,8 @@ export async function onRequestPost({ request, env }) {
         draftReply: reply.trim()
       };
       const [factOutcome, qualityOutcome] = await Promise.allSettled([
-        callIndependentAgent(env.FACT_CHECKER, reviewActorName, reviewPayload),
-        callIndependentAgent(env.QUALITY_CONTROLLER, reviewActorName, reviewPayload)
+        invokeIndependentAgent(env, env.FACT_CHECKER, reviewActorName, reviewPayload),
+        invokeIndependentAgent(env, env.QUALITY_CONTROLLER, reviewActorName, reviewPayload)
       ]);
       const findings = {};
       if (factOutcome.status === "fulfilled") findings.fact_check = factOutcome.value.result;
@@ -989,8 +1004,8 @@ export async function onRequestPost({ request, env }) {
     const status = /429|capacity|rate.?limit/i.test(message) ? 429 : 502;
     return json({
       error: status === 429
-        ? "The free AI capacity is busy or has reached its daily limit. Please try again later."
-        : "Workers AI could not complete this request. Please try again.",
+        ? "The configured AI service is busy or has reached its request limit. Please try again later."
+        : "The configured AI model could not complete this request. Check the self-hosted model service and try again.",
       code: status === 429 ? "AI_CAPACITY_LIMIT" : "AI_PROVIDER_ERROR"
     }, status, origin);
   }

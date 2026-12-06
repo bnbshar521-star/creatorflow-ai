@@ -13,6 +13,34 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  whisper:
+    image: hwdsl2/whisper-server:latest
+    container_name: creatorflow-whisper
+    restart: unless-stopped
+    environment:
+      WHISPER_API_KEY: ${WHISPER_API_KEY:?Set WHISPER_API_KEY in open-source/.env}
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - whisper_data:/var/lib/whisper
+    security_opt:
+      - no-new-privileges:true
+
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:latest
+    container_name: creatorflow-docling
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_API_KEY: ${DOCLING_SERVE_API_KEY:?Set DOCLING_SERVE_API_KEY in open-source/.env}
+      DOCLING_SERVE_ENABLE_UI: "false"
+      HF_HOME: /var/cache/docling
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - docling_cache:/var/cache/docling
+    security_opt:
+      - no-new-privileges:true
+
   qdrant:
     image: qdrant/qdrant:latest
     container_name: creatorflow-qdrant
@@ -39,4 +67,6 @@ services:
 volumes:
   ollama_data:
   qdrant_data:
+  docling_cache:
+  whisper_data:
   searxng_data:

@@ -37,6 +37,11 @@ async function googleUser(request, origin) {
   if (!user?.id || !isGoogle) return { response: reply({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin) };
   return { user };
 }
+export function canStartOpenSourceBuildTask(env = {}) {
+  return env.OSS_ONLY !== "true" ||
+    (Boolean(env.OLLAMA_BASE_URL) && env.OSS_SPECIALISTS_READY === "true");
+}
+
 function taskStub(env, userId, taskId) {
   if (!env.BUILD_TASKS) throw new Error("Background Builder task binding is not configured.");
   return env.BUILD_TASKS.get(env.BUILD_TASKS.idFromName(`${userId}:${taskId}`));
@@ -52,6 +57,12 @@ export async function onRequestPost({ request, env }) {
   if (!allowedOrigin(origin)) return reply({ error: "Origin not allowed." }, 403, origin);
   const auth = await googleUser(request, origin);
   if (auth.response) return auth.response;
+  if (!canStartOpenSourceBuildTask(env)) {
+    return reply({
+      error: "The self-hosted coding model is not configured and verified yet. Background Builder tasks will not use managed agents while OSS_ONLY is enabled.",
+      code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED"
+    }, 503, origin);
+  }
   let body;
   try { body = await request.json(); } catch { return reply({ error: "Invalid JSON request." }, 400, origin); }
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
