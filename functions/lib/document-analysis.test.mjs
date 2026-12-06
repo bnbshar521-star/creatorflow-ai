@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeDocumentChunks } from "../functions/lib/document-analysis.js";
+import { analyzeDocumentChunks } from "./document-analysis.js";
 
 test("document analysis processes chunks in order and reports complete coverage", async () => {
   const seen = [];
