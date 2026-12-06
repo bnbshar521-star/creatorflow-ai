@@ -150,7 +150,7 @@ async function searchOwnIndex(db, query) {
 }
 
 function metaValue(html, key) {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\export async function onRequestPost");
+  const escaped = key.replace(/\\./g, "\\\\.");
   const patterns = [
     new RegExp('<meta[^>]*(?:property|name)=["\\']' + escaped + '["\\'][^>]*content=["\\']([^"\\']+)["\\']', "i"),
     new RegExp('<meta[^>]*content=["\\']([^"\\']+)["\\'][^>]*(?:property|name)=["\\']' + escaped + '["\\']', "i")
