@@ -4,6 +4,7 @@ import test from "node:test";
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
 import { onRequestPost as builderTaskPost, canStartOpenSourceBuildTask } from "../functions/api/build-task.js";
+import { onRequestGet as healthGet } from "../functions/api/health.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
 import { onRequestPost as speechPost, onRequestOptions as speechOptions } from "../functions/api/speech.js";
 import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
@@ -441,6 +442,53 @@ test("background Builder requires a verified self-hosted model in strict OSS mod
     assert.equal(response.status, 503);
     assert.equal(data.code, "OPEN_SOURCE_BUILDER_NOT_CONFIGURED");
     assert.equal(taskBindingCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("health diagnostics require an authenticated Google session", async () => {
+  const response = await healthGet({ request: request("/api/health", { method: "GET" }), env: {} });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).code, "AUTH_REQUIRED");
+});
+
+test("health diagnostics probe Ollama and report readiness without exposing secrets", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    if (String(url) === "https://ollama.example.com/api/tags") {
+      return Response.json({ models: [{ name: "qwen3:8b" }] });
+    }
+    throw new Error("Unexpected health probe");
+  };
+  try {
+    const response = await healthGet({
+      request: request("/api/health", { method: "GET", headers: { Authorization: "Bearer test-token" } }),
+      env: {
+        OSS_ONLY: "true",
+        OSS_SPECIALISTS_READY: "true",
+        OLLAMA_BASE_URL: "https://ollama.example.com",
+        OLLAMA_MODEL: "qwen3:8b",
+        OLLAMA_API_KEY: "secret-must-not-appear",
+        BUILD_TASKS: {},
+        BUILDER_ARCHITECT: {},
+        BUILDER_QUALITY: {},
+        SEARCH_DB: {},
+        SEARXNG_BASE_URL: "https://search.example.com"
+      }
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.status, "core_ready");
+    assert.equal(data.services.central_model.status, "ready");
+    assert.equal(data.services.specialist_agents.status, "ready");
+    assert.equal(data.services.website_app_builder.status, "configured");
+    assert.equal(data.services.live_search.status, "configured");
+    assert.equal(JSON.stringify(data).includes("secret-must-not-appear"), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
