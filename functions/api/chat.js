@@ -122,6 +122,29 @@ export function detectAgent(text) {
   return "general";
 }
 
+export function detectCollaboratingAgents(message, primaryAgent = detectAgent(message)) {
+  const value = String(message || "").toLowerCase();
+  const candidates = [];
+  const add = (agent) => {
+    if (agent !== primaryAgent && !candidates.includes(agent)) candidates.push(agent);
+  };
+
+  // Cross-discipline requests can benefit from a small number of parallel
+  // specialists. Keep this bounded so simple chat stays fast and predictable.
+  if (["website_builder", "app_builder", "builder"].includes(primaryAgent) &&
+      /(?:ux|ui|design system|wireframe|mockup|تصميم واجهة|تجربة المستخدم|نظام تصميم)/i.test(value)) add("design");
+  if (["website_builder", "app_builder", "builder"].includes(primaryAgent) &&
+      /(?:seo|search engine|metadata|كلمات مفتاحية|تحسين محركات البحث|سيو)/i.test(value)) add("marketing");
+  if (primaryAgent === "video" &&
+      /(?:voiceover|narration|audio|تعليق صوتي|سرد صوتي|صوت)/i.test(value)) add("audio");
+  if (primaryAgent === "file_analysis" &&
+      /(?:chart|statistics|analy[sz]e data|dataset|spreadsheet|رسم بياني|إحصائيات|تحليل بيانات)/i.test(value)) add("data_analysis");
+  if (primaryAgent === "marketing" &&
+      /(?:video script|reel|shorts|سيناريو فيديو|نص فيديو|ريلز)/i.test(value)) add("script");
+
+  return candidates.slice(0, 2);
+}
+
 function parsePlannerPlan(value) {
   const raw = String(value || "").trim();
   try { return JSON.parse(raw); } catch {
@@ -565,7 +588,9 @@ export async function onRequestPost({ request, env }) {
     independentAgents.results.builder_architecture = { status: "not_configured" };
   }
 
-  // Route specialist disciplines to their own private Durable Object agent.
+  // Dispatch the primary specialist and up to two complementary specialists
+  // concurrently. The central model receives all structured findings and
+  // remains responsible for resolving conflicts and producing one answer.
   if (env.OSS_ONLY !== "true" && !imagePrompt) {
     const specialistBindings = {
       file_analysis: ["FILE_ANALYZER", "file_analysis"],
@@ -578,27 +603,44 @@ export async function onRequestPost({ request, env }) {
       video: ["VIDEO_AGENT", "video_agent"],
       marketing: ["MARKETING_AGENT", "marketing_agent"]
     };
-    const selected = specialistBindings[selectedAgent];
-    if (selected && !(["website_builder", "app_builder"].includes(selectedAgent) && independentAgents.results.builder_code)) {
-      const namespace = env[selected[0]];
-      if (namespace) {
-        const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
-        const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
-        try {
-          const outcome = await callIndependentAgent(namespace, verifiedUser.id + ":" + conversationId, {
-            latestUserMessage,
-            recentHistory: safeMessages.slice(-8),
-            conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
-            researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
-          });
-          independentAgents.results[selected[1]] = outcome;
-          independentAgents.used.push(selected[1]);
-        } catch {
-          independentAgents.results[selected[1]] = { status: "unavailable" };
+    const companionAgents = detectCollaboratingAgents(latestUserMessage, selectedAgent);
+    const requestedSpecialists = [selectedAgent, ...companionAgents]
+      .filter((agent, index, all) => all.indexOf(agent) === index)
+      .filter(agent => specialistBindings[agent]);
+    if (requestedSpecialists.length) {
+      const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
+      const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
+      const actorName = verifiedUser.id + ":" + conversationId;
+      const outcomes = await Promise.allSettled(requestedSpecialists.map(async agent => {
+        if (["website_builder", "app_builder"].includes(agent) && independentAgents.results.builder_code) {
+          return { agent, skipped: true, reason: "builder_pipeline_already_ran" };
         }
-      } else {
-        independentAgents.results[selected[1]] = { status: "not_configured" };
-      }
+        const [binding, resultKey] = specialistBindings[agent];
+        const namespace = env[binding];
+        if (!namespace) return { agent, resultKey, status: "not_configured" };
+        const outcome = await callIndependentAgent(namespace, actorName, {
+          latestUserMessage,
+          recentHistory: safeMessages.slice(-8),
+          conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
+          researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
+        });
+        return { agent, resultKey, outcome };
+      }));
+      outcomes.forEach((entry, index) => {
+        const agent = requestedSpecialists[index];
+        const [, resultKey] = specialistBindings[agent];
+        if (entry.status === "fulfilled") {
+          if (entry.value.skipped) return;
+          if (entry.value.outcome) {
+            independentAgents.results[resultKey] = entry.value.outcome;
+            if (!independentAgents.used.includes(resultKey)) independentAgents.used.push(resultKey);
+          } else {
+            independentAgents.results[resultKey] = { status: entry.value.status || "unavailable" };
+          }
+        } else {
+          independentAgents.results[resultKey] = { status: "unavailable" };
+        }
+      });
     }
   }
 
