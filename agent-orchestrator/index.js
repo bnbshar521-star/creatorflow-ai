@@ -363,7 +363,7 @@ export class BuilderQualityAgent extends DurableObject {
   fetch(request) {
     return runAgent(this.ctx, this.env, request, {
       name: "builder_quality",
-      maxTokens: 1200,
+      maxTokens: 1800,
       systemPrompt: [
         "You are CreatorFlow AI Builder Quality Reviewer. Audit both the proposed blueprint and any generated source files supplied in draftReply.",
         "Check requirement coverage against the user's actual request; inspect whether files implement the promised workflows rather than merely describing them. Check imports and referenced paths for consistency, missing states, API contracts, database schema/migrations, server-side authorization, input validation, data isolation, responsive design, accessibility, tests, and deployment assumptions.",
