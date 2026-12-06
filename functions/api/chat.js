@@ -928,7 +928,10 @@ export async function onRequestPost({ request, env }) {
       multi_agent_status: independentAgents.status,
       review_status: reviewStatus,
       agents_used: independentAgents.used,
-      task_plan: taskPlan
+      task_plan: taskPlan,
+      ...(selectedAgent === "video" && independentAgents.results.video_agent?.status === "completed" && independentAgents.results.video_agent?.result?.scenes
+        ? { video_plan: independentAgents.results.video_agent.result }
+        : {})
     }, 200, origin);
   } catch (error) {
     if (task?.id) {
