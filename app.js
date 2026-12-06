@@ -1470,8 +1470,8 @@
         }
       }
       return settings.lang === "ar"
-        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n**حالة النسخة الخارجية:** " + repositorySaveStatus + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\n" + repositorySaveNote + "\nتشغيل المشروع واختباره ونشره كرابط مستقل ما زال مرحلة لاحقة."
-        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n**External repository copy:** " + repositorySaveStatus + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\n" + repositorySaveNote + "\nRunning, testing, and publishing the project at its own URL remain later stages.";
+        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n**حالة النسخة الخارجية:** " + repositorySaveStatus + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nتشغيل المشروع واختباره ونشره كرابط مستقل ما زال مرحلة لاحقة."
+        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n**External repository copy:** " + repositorySaveStatus + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nRunning, testing, and publishing the project at its own URL remain later stages.";
     }
 
     const res = await fetch(endpoint, {
