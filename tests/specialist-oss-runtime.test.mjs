@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeOllamaUrl, runAgentTextModel } from "../agent-orchestrator/oss-runtime.js";
+import { canUseSpecialistWorker } from "../functions/api/chat.js";
 
 test("specialist Ollama URL accepts HTTPS and local development only", () => {
   assert.equal(normalizeOllamaUrl("https://ollama.example.com/"), "https://ollama.example.com");
@@ -30,4 +31,11 @@ test("specialist adapter sends chat to Ollama and returns normalized response", 
     assert.equal(captured.init.headers.Authorization, "Bearer test-token");
     assert.equal(captured.init.redirect, "error");
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("OSS-only mode blocks legacy specialist worker until verified", () => {
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true" }), false);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OSS_SPECIALISTS_READY: "true" }), true);
+  assert.equal(canUseSpecialistWorker({}), true);
 });
