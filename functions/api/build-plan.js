@@ -312,7 +312,8 @@ export async function onRequestPost({ request, env }) {
     ? implementationReviewOutcome[0].value.result
     : { ...blueprintReview, verdict: "unavailable", issues: ["Generated source files could not be independently reviewed."] };
   const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
-    codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0;
+    codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0 &&
+    implementationChecks.entrypoint_present;
 
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
