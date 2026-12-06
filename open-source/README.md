@@ -21,6 +21,7 @@ open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind t
 5. Start the Whisper service; its first start downloads model files and needs disk space and internet access.
 6. For local Pages/Functions testing, set `OLLAMA_BASE_URL=http://127.0.0.1:11434` and `WHISPER_BASE_URL=http://127.0.0.1:9000`.
 7. Set `WHISPER_API_KEY` in the Pages secrets and `WHISPER_BASE_URL` to a secured HTTPS endpoint before enabling remote transcription. Never expose port 9000 publicly without HTTPS and authentication.
+8. For document extraction, set `DOCLING_SERVE_API_KEY` in `open-source/.env`, start the Docling service, then set `DOCLING_BASE_URL` and `DOCLING_API_KEY` in the Pages secrets. Use a secured HTTPS endpoint for remote deployments.
 6. Do not expose Ollama, Qdrant, or SearXNG directly to the public internet.
 
 ## Planned adapters (not yet connected)
@@ -29,6 +30,7 @@ open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind t
 - Speech-to-text: self-hosted Whisper server (`hwdsl2/whisper-server`) with an authenticated OpenAI-compatible transcription endpoint; Arabic transcription depends on using a multilingual Whisper model.
 - Text-to-speech: not connected yet. Arabic voice generation remains unavailable until a self-hosted TTS engine and a voice model with a compatible license are selected and tested.
 - Long-running jobs: durable queue and worker process.
+- Document extraction: self-hosted Docling Serve for PDF, DOCX, XLSX, PPTX, and other supported office formats.
 - Document retrieval: Qdrant with an embedding model and per-user access filters.
 
 These are planned integrations, not active production capabilities. Each must be implemented, configured, and tested before being advertised to customers.
@@ -45,3 +47,7 @@ Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and C
 ## Self-hosted speech-to-text
 
 The `whisper` service exposes a loopback-only port 9000 and requires `WHISPER_API_KEY`. The Pages endpoint uses `WHISPER_BASE_URL` and forwards uploaded audio to `/v1/audio/transcriptions`. This path is preferred over managed transcription when configured. It does not enable text-to-speech; Arabic TTS remains a separate planned integration.
+
+## Self-hosted document extraction
+
+The `docling` service listens on loopback port 5001 and requires `DOCLING_SERVE_API_KEY`. CreatorFlow forwards supported document uploads to `POST /v1/convert/file` and requests Markdown output. The service URL and API key are configured only on the server (`DOCLING_BASE_URL` and `DOCLING_API_KEY`); neither is exposed to the browser. The initial service startup may download model assets and requires sufficient disk space and memory.
