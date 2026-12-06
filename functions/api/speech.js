@@ -64,6 +64,12 @@ export async function onRequestPost({ request, env }) {
   if (!allowedOrigin(origin)) return json({ error: "Origin not allowed." }, 403, origin);
   const auth = await verifyGoogleUser(request);
   if (auth.error) return json({ error: auth.error, code: "AUTH_REQUIRED" }, auth.status, origin);
+  if (env.SPEECH_AI_ENABLED !== "true") {
+    return json({
+      error: "AI speech processing is disabled until the account owner explicitly enables metered usage. Use your browser's built-in voice feature for now.",
+      code: "SPEECH_AI_DISABLED"
+    }, 503, origin);
+  }
   if (!env.AI || typeof env.AI.run !== "function") {
     return json({ error: "Cloudflare Workers AI is not connected to this deployment.", code: "AI_NOT_CONFIGURED" }, 503, origin);
   }
