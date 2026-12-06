@@ -62,7 +62,30 @@ export function validateBuilderFiles(rawFiles) {
   return { files, rejected: Math.max(0, (Array.isArray(rawFiles) ? rawFiles.length : 0) - files.length), totalCharacters };
 }
 
-async function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
+
+export function inspectBuilderOutput(files, builderKind = "website_builder") {
+  const list = Array.isArray(files) ? files : [];
+  const paths = list.map(file => String(file?.path || "").toLowerCase());
+  const hasHtmlEntry = paths.some(path => /(^|\\/)index\\.html$/.test(path)) ||
+    paths.some(path => /(^|\\/)(app|home|main)\\.html$/.test(path));
+  const hasPackageManifest = paths.includes("package.json");
+  const hasSourceEntry = paths.some(path => /(^|\\/)(main|app|index)\\.(js|ts|jsx|tsx)$/.test(path));
+  const hasTestArtifact = paths.some(path => /(^|\\/)(__tests__|tests?)\\//.test(path) || /\\.(test|spec)\\.[cm]?[jt]sx?$/.test(path));
+  const entrypointPresent = builderKind === "website_builder"
+    ? hasHtmlEntry || (hasPackageManifest && hasSourceEntry)
+    : hasHtmlEntry || (hasPackageManifest && hasSourceEntry);
+  const warnings = [];
+  if (!entrypointPresent) warnings.push("No recognizable runnable entry point was found.");
+  if (!hasTestArtifact) warnings.push("No test files were included; execution tests are still required.");
+  if (!hasPackageManifest && builderKind === "app_builder") warnings.push("No package manifest was included; install/build steps may need manual setup.");
+  return {
+    entrypoint_present: entrypointPresent,
+    test_artifacts_present: hasTestArtifact,
+    package_manifest_present: hasPackageManifest,
+    warnings
+  };
+}
+\nasync function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Builder agent binding is not configured.");
   }
@@ -261,7 +284,7 @@ export async function onRequestPost({ request, env }) {
 
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
-  const boundedFiles = fileValidation.files;
+  const boundedFiles = fileValidation.files;\n  const builderKind = detectBuilderKind(prompt, blueprint.project_type);\n  const implementationChecks = inspectBuilderOutput(boundedFiles, builderKind);
 
   // Review the actual generated source files, not just the architecture blueprint.
   const implementationReviewOutcome = boundedFiles.length
@@ -290,7 +313,7 @@ export async function onRequestPost({ request, env }) {
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
     project_type: blueprint.project_type || "web_application",
-    builder_kind: detectBuilderKind(prompt, blueprint.project_type),
+    builder_kind: builderKind,\n    implementation_checks: implementationChecks,
     blueprint,
     quality_review: qualityReview,
     code_generation: codeGeneration ? {
