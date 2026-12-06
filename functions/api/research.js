@@ -101,18 +101,18 @@ export async function onRequestPost({ request, env }) {
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (query.length < 3 || query.length > 400) return reply({ error: "Search query must contain 3 to 400 characters." }, 400, origin);
 
-  // CreatorFlow's own full-text index is always preferred when its D1 binding exists.
+  // Prefer CreatorFlow's own index when it has matching documents. An empty
+  // index must not block configured live providers such as Tavily or Google.
+  let ownIndexAvailable = false;
   if (env.SEARCH_DB) {
     try {
       const results = await searchOwnIndex(env.SEARCH_DB, query);
-      return reply({
-        provider: "CreatorFlow Search",
-        results,
-        indexStatus: results.length ? "ready" : "warming_up",
-        message: results.length ? undefined : "CreatorFlow Search is ready, but this topic has not been indexed yet."
-      }, 200, origin);
+      ownIndexAvailable = true;
+      if (results.length) {
+        return reply({ provider: "CreatorFlow Search", results, indexStatus: "ready" }, 200, origin);
+      }
     } catch {
-      return reply({ error: "CreatorFlow Search index is temporarily unavailable.", code: "OWN_SEARCH_FAILED" }, 503, origin);
+      // Continue to a configured external provider if the private index is unavailable.
     }
   }
 
@@ -169,5 +169,13 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  return reply({ error: "CreatorFlow Search is not connected to its database yet.", code: "SEARCH_NOT_CONFIGURED" }, 503, origin);
+  if (ownIndexAvailable) {
+    return reply({
+      provider: "CreatorFlow Search",
+      results: [],
+      indexStatus: "warming_up",
+      message: "The private search index has no matching documents yet, and no live search provider is configured."
+    }, 200, origin);
+  }
+  return reply({ error: "CreatorFlow Search is not connected to a working index or live provider.", code: "SEARCH_NOT_CONFIGURED" }, 503, origin);
 }
