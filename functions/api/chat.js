@@ -399,7 +399,7 @@ export async function onRequestPost({ request, env }) {
 
   let independentAgents = { status: "not_configured", used: [], results: {} };
   let taskPlan = { status: "skipped", goal: "", steps: [], required_capabilities: [], unavailable_capabilities: [], risks: [], clarification_needed: false, clarification_question: "" };
-  const hasIndependentAgentBindings = env.OSS_ONLY !== "true" && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
+  const hasIndependentAgentBindings = canUseSpecialistWorker(env) && env.MESSAGE_ANALYZER && env.INTENT_ANALYZER;
   if (hasIndependentAgentBindings && !isSimpleAcknowledgement(latestUserMessage) && !fastConversationalTurn) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
@@ -522,7 +522,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Dedicated website/app Builder pipeline: architecture -> parallel quality review + code generation.
-  if (env.OSS_ONLY !== "true" && ["builder", "website_builder", "app_builder"].includes(selectedAgent) && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
+  if (canUseSpecialistWorker(env) && ["builder", "website_builder", "app_builder"].includes(selectedAgent) && !imagePrompt && env.BUILDER_ARCHITECT && env.BUILDER_QUALITY) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     const builderActorName = `${verifiedUser.id}:${conversationId}`;
@@ -600,7 +600,7 @@ export async function onRequestPost({ request, env }) {
   // Dispatch the primary specialist and up to two complementary specialists
   // concurrently. The central model receives all structured findings and
   // remains responsible for resolving conflicts and producing one answer.
-  if (env.OSS_ONLY !== "true" && !imagePrompt) {
+  if (canUseSpecialistWorker(env) && !imagePrompt) {
     const specialistBindings = {
       file_analysis: ["FILE_ANALYZER", "file_analysis"],
       character: ["CHARACTER_AGENT", "character_continuity"],
@@ -654,7 +654,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Persist resumable checkpoints for complex work. This agent coordinates; it does not perform external actions.
-  if (env.OSS_ONLY !== "true" && ["ready", "builder_blueprint_ready"].includes(taskPlan.status) && env.TASK_EXECUTOR) {
+  if (canUseSpecialistWorker(env) && ["ready", "builder_blueprint_ready"].includes(taskPlan.status) && env.TASK_EXECUTOR) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     try {
@@ -675,7 +675,7 @@ export async function onRequestPost({ request, env }) {
     // Execute supported creative actions on the server instead of exposing planner JSON to the user.
   if (imagePrompt) {
     try {
-      if (env.OSS_ONLY !== "true" && env.IMAGE_PROMPT_AGENT) {
+      if (canUseSpecialistWorker(env) && env.IMAGE_PROMPT_AGENT) {
         try {
           const optimized = await invokeIndependentAgent(env, env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
             latestUserMessage,
