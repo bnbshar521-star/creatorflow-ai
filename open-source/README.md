@@ -13,7 +13,7 @@ This directory documents the self-hosted runtime that CreatorFlow can connect to
 - Optional OLLAMA_API_KEY is sent as a Bearer token to a trusted HTTPS reverse proxy. It is never exposed to browser code.
 
 ## Local development stack
-open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind to loopback only.
+open-source/docker-compose.yml provides Ollama, Qdrant, SearXNG, Whisper and Docling. All service ports bind to loopback only.
 1. Install Docker Engine and Docker Compose.
 2. Copy open-source/.env.example to open-source/.env and replace the example secret.
 3. Run: docker compose -f open-source/docker-compose.yml --env-file open-source/.env up -d
@@ -22,16 +22,17 @@ open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind t
 6. For local Pages/Functions testing, set `OLLAMA_BASE_URL=http://127.0.0.1:11434` and `WHISPER_BASE_URL=http://127.0.0.1:9000`.
 7. Set `WHISPER_API_KEY` in the Pages secrets and `WHISPER_BASE_URL` to a secured HTTPS endpoint before enabling remote transcription. Never expose port 9000 publicly without HTTPS and authentication.
 8. For document extraction, set `DOCLING_SERVE_API_KEY` in `open-source/.env`, start the Docling service, then set `DOCLING_BASE_URL` and `DOCLING_API_KEY` in the Pages secrets. Use a secured HTTPS endpoint for remote deployments.
-6. Do not expose Ollama, Qdrant, or SearXNG directly to the public internet.
+9. For live search, set `SEARXNG_BASE_URL` to the secured HTTPS endpoint in Pages. If protected by Cloudflare Access, also set `SEARXNG_ACCESS_CLIENT_ID` and `SEARXNG_ACCESS_CLIENT_SECRET` as Pages secrets. In `OSS_ONLY=true`, paid/managed Tavily and Google API search fallbacks are skipped.
+10. Do not expose Ollama, Qdrant, SearXNG, Whisper, or Docling directly to the public internet.
 
 ## Planned adapters (not yet connected)
 - Images: the ComfyUI API adapter is implemented; a self-hosted ComfyUI server, model checkpoint, and workflow configuration are still required.
 - Coding/build execution: OpenHands in a separate isolated sandbox. Never mount a production host filesystem or unrestricted Docker socket into a public customer-facing agent.
-- Speech-to-text: self-hosted Whisper server (`hwdsl2/whisper-server`) with an authenticated OpenAI-compatible transcription endpoint; Arabic transcription depends on using a multilingual Whisper model.
+- Speech-to-text: self-hosted Whisper server (`hwdsl2/whisper-server`) with an authenticated OpenAI-compatible transcription endpoint; the adapter is implemented, but the server must be deployed and configured. Arabic transcription depends on a multilingual Whisper model.
 - Text-to-speech: not connected yet. Arabic voice generation remains unavailable until a self-hosted TTS engine and a voice model with a compatible license are selected and tested.
 - Long-running jobs: durable queue and worker process.
-- Document extraction: self-hosted Docling Serve for PDF, DOCX, XLSX, PPTX, and other supported office formats.
-- Document retrieval: Qdrant with an embedding model and per-user access filters.
+- Document extraction: self-hosted Docling Serve for PDF, DOCX, XLSX, PPTX, and other supported office formats; the upload endpoint and browser attachment flow are implemented, but the server must be deployed and configured.
+- Document retrieval: Qdrant is included in the local stack; embeddings, ingestion, and per-user access filters are still pending.
 
 These are planned integrations, not active production capabilities. Each must be implemented, configured, and tested before being advertised to customers.
 
