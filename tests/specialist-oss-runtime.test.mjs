@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeOllamaUrl, runAgentTextModel } from "../agent-orchestrator/oss-runtime.js";
 import { canUseSpecialistWorker } from "../functions/api/chat.js";
+import { canUseOpenSourceBuilder } from "../functions/api/build-plan.js";
 
 test("specialist Ollama URL accepts HTTPS and local development only", () => {
   assert.equal(normalizeOllamaUrl("https://ollama.example.com/"), "https://ollama.example.com");
@@ -38,4 +39,19 @@ test("OSS-only mode blocks legacy specialist worker until verified", () => {
   assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true" }), false);
   assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OSS_SPECIALISTS_READY: "true" }), true);
   assert.equal(canUseSpecialistWorker({}), true);
+});
+
+
+test("strict OSS specialist routing requires endpoint and explicit readiness", () => {
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true" }), false);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OLLAMA_MODEL: "qwen3:8b", OSS_SPECIALISTS_READY: "true" }), false);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "true" }), true);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com" }), false);
+});
+
+test("strict OSS Builder requires a configured endpoint and readiness confirmation", () => {
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true" }), false);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_MODEL: "qwen3:8b", OSS_SPECIALISTS_READY: "true" }), false);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "true" }), true);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com" }), false);
 });
