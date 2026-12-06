@@ -795,7 +795,7 @@ export async function onRequestPost({ request, env }) {
         ...safeMessages
       ];
 
-    if (fastConversationalTurn && !env.OLLAMA_BASE_URL && env.AI) {
+    if (fastConversationalTurn && env.OSS_ONLY !== "true" && !env.OLLAMA_BASE_URL && env.AI) {
       const modelStream = await env.AI.run(MODEL, {
         messages: modelMessages,
         temperature: 0.45,
