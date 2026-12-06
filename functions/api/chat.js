@@ -133,8 +133,6 @@ export function detectCollaboratingAgents(message, primaryAgent = detectAgent(me
   // specialists. Keep this bounded so simple chat stays fast and predictable.
   if (["website_builder", "app_builder", "builder"].includes(primaryAgent) &&
       /(?:ux|ui|design system|wireframe|mockup|تصميم واجهة|تجربة المستخدم|نظام تصميم)/i.test(value)) add("design");
-  if (["website_builder", "app_builder", "builder"].includes(primaryAgent) &&
-      /(?:seo|search engine|metadata|كلمات مفتاحية|تحسين محركات البحث|سيو)/i.test(value)) add("marketing");
   if (primaryAgent === "video" &&
       /(?:voiceover|narration|audio|تعليق صوتي|سرد صوتي|صوت)/i.test(value)) add("audio");
   if (primaryAgent === "file_analysis" &&
