@@ -555,7 +555,7 @@ export class MarketingAgent extends DurableObject {
 
 function builderKindForTask(prompt, projectType = "") {
   const value = String(prompt || "");
-  if (/full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|product catalog|inventory|order management|payment integration|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون|تطبيق|منصة|لوحة تحكم|برمجة/i.test(value)) return "app_builder";
+  if (/full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|product catalog|inventory|order management|payment integration|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون|تطبيق|برنامج|برامج|منصة|لوحة تحكم|برمجة/i.test(value)) return "app_builder";
   if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api/i.test(value)) return "app_builder";
   return /app|software|saas|dashboard|application/i.test(String(projectType)) ? "app_builder" : "website_builder";
 }
