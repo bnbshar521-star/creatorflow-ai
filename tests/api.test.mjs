@@ -60,6 +60,45 @@ test("Live research falls back to Tavily when the private index has no matches",
   }
 });
 
+test("Live research fails over from unavailable Tavily to Google Search", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    if (url.includes("api.tavily.com/search")) {
+      return new Response("temporarily unavailable", { status: 503 });
+    }
+    if (url.includes("googleapis.com/customsearch/v1")) {
+      return Response.json({ items: [{ title: "Google result", link: "https://example.com/google", snippet: "Verified excerpt" }] });
+    }
+    throw new Error("Unexpected fetch: " + url);
+  };
+  try {
+    const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
+    const response = await researchPost({ request: request("/api/research", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ query: "latest technology update" })
+    }), env: {
+      SEARCH_DB: db,
+      TAVILY_API_KEY: "test-key",
+      GOOGLE_SEARCH_API_KEY: "google-key",
+      GOOGLE_SEARCH_ENGINE_ID: "engine-id"
+    } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.provider, "Google Programmable Search");
+    assert.equal(data.results[0].title, "Google result");
+    assert.ok(calls.some((url) => url.includes("api.tavily.com/search")));
+    assert.ok(calls.some((url) => url.includes("googleapis.com/customsearch/v1")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Live research reports an empty private index without pretending it found sources", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
