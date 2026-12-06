@@ -696,6 +696,25 @@
             throw new Error(result.error || (settings.lang === "ar" ? "تعذّر إنشاء صورة المشهد." : "Could not generate this scene image."));
           }
           return result;
+        },
+        async (textValue) => {
+          const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+          if (sessionError || !sessionData?.session?.access_token) {
+            throw new Error(settings.lang === "ar" ? "انتهت الجلسة. سجّل الدخول مجدداً." : "Your session expired. Sign in again.");
+          }
+          const response = await fetch("/api/speech", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + sessionData.session.access_token
+            },
+            body: JSON.stringify({ action: "synthesize", text: textValue })
+          });
+          if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error || (settings.lang === "ar" ? "خدمة التعليق الصوتي غير مفعّلة أو غير متاحة." : "Voice generation is disabled or unavailable."));
+          }
+          return await response.arrayBuffer();
         }
       );
     }
