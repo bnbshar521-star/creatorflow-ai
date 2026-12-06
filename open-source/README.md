@@ -3,11 +3,13 @@
 This directory documents the self-hosted runtime that CreatorFlow can connect to. The application remains on Cloudflare Pages; inference services run on infrastructure controlled by the project owner.
 
 ## Current integration in this branch
-- Text model: Ollama /api/chat adapter in functions/lib/open-source-runtime.js.
+- Strict zero-vendor-inference mode is enabled in both Pages and the specialist Durable Object Worker with `OSS_ONLY=true`. If the self-hosted Ollama endpoint is missing, inference fails closed instead of silently billing a managed model.
+- The specialist Worker uses its own small Ollama adapter (`agent-orchestrator/oss-runtime.js`); its environment is separate from Pages, so configure `OLLAMA_BASE_URL` in BOTH Cloudflare deployments when you later connect a secured host.
+- Text model: Ollama `/api/chat` adapters in `functions/lib/open-source-runtime.js` (Pages) and `agent-orchestrator/oss-runtime.js` (specialist Durable Objects).
 - Image generation: ComfyUI API adapter in functions/lib/comfyui-runtime.js. Configure COMFYUI_BASE_URL and COMFYUI_WORKFLOW_JSON; the example API workflow is open-source/comfyui-workflow.example.json.
 - Default model: qwen3:8b (override with OLLAMA_MODEL).
 - Strict OSS mode: set OSS_ONLY=true. In this mode chat will not fall back to managed Workers AI.
-- Configure OLLAMA_BASE_URL as an HTTPS endpoint reachable from Cloudflare Pages. A private laptop service is not reachable from Pages without a properly secured private connection or tunnel.
+- Configure `OLLAMA_BASE_URL` as an HTTPS endpoint reachable from BOTH Cloudflare Pages and the specialist Worker. A private laptop service is not reachable from Cloudflare without a properly secured private connection or tunnel. Do not deploy an unauthenticated public endpoint.
 - Optional OLLAMA_API_KEY is sent as a Bearer token to a trusted HTTPS reverse proxy. It is never exposed to browser code.
 
 ## Local development stack
