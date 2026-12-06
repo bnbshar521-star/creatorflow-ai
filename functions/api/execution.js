@@ -1,7 +1,7 @@
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
-const REPO_ALLOWLIST = new Set(["bnbshar521-star/creatorflow-ai"]);
+const APPLICATION_REPOSITORY = "bnbshar521-star/creatorflow-ai";
 const MAX_FILES = 20;
 const MAX_FILE_CHARS = 30000;
 const MAX_TOTAL_CHARS = 120000;
@@ -139,13 +139,13 @@ export async function onRequestPost({ request, env }) {
   if (auth.error) return json({ error: auth.error }, auth.status, origin);
   let body;
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON request." }, 400, origin); }
-  const repo = typeof body?.repository === "string" ? body.repository : "bnbshar521-star/creatorflow-ai";
-  const branch = typeof body?.branch === "string" ? body.branch : "main";
+  const repo = typeof body?.repository === "string" ? body.repository : (env.PROJECTS_GITHUB_REPOSITORY || "");
+  const branch = typeof body?.branch === "string" ? body.branch : "";
   const message = typeof body?.message === "string" ? body.message.trim() : "CreatorFlow execution";
   const files = Array.isArray(body?.files) ? body.files : [];
   const idempotencyKey = request.headers.get("Idempotency-Key") || body?.idempotency_key || "";
-  if (!REPO_ALLOWLIST.has(repo)) return json({ error: "Repository is not allowlisted." }, 403, origin);
-  if (!/^[A-Za-z0-9._/-]{1,100}$/.test(branch) || branch.includes("..")) return json({ error: "Invalid branch name." }, 400, origin);
+  if (!env.PROJECTS_GITHUB_REPOSITORY || repo !== env.PROJECTS_GITHUB_REPOSITORY || repo === APPLICATION_REPOSITORY) return json({ error: "Configure a dedicated project repository. The CreatorFlow application repository is never a customer-code destination." }, 403, origin);
+  if (!/^generated\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branch)) return json({ error: "Use an isolated generated/<project-uuid> branch; production branches are not accepted." }, 400, origin);
   if (!message || message.length > 160) return json({ error: "Commit message must contain 1–160 characters." }, 400, origin);
   if (!/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) return json({ error: "A valid Idempotency-Key header (8–200 characters) is required." }, 400, origin);
   if (!files.length || files.length > MAX_FILES) return json({ error: `Provide 1–${MAX_FILES} files.` }, 400, origin);
@@ -162,7 +162,8 @@ export async function onRequestPost({ request, env }) {
   if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.GITHUB_TOKEN) {
     return json({ error: "Execution bridge secrets are not configured. Add SUPABASE_SERVICE_ROLE_KEY and GITHUB_TOKEN as encrypted Cloudflare Pages secrets." }, 503, origin);
   }
-  const payload = { user_id: auth.user.id, repository: repo, branch, message, files };
+  const projectFiles = files.map(file => ({ ...file, path: `projects/${auth.user.id}/${file.path}` }));
+  const payload = { user_id: auth.user.id, repository: repo, branch, message, files: projectFiles };
   let task;
   try { task = await saveTask(env, "github_commit", payload, idempotencyKey); }
   catch (error) { return json({ error: String(error.message || "Could not create task.").slice(0, 300) }, 503, origin); }
@@ -170,7 +171,7 @@ export async function onRequestPost({ request, env }) {
   if (!taskId) return json({ error: "Task persistence returned no task id." }, 502, origin);
   try {
     await transitionTask(env, taskId, "pending", "running");
-    const result = await commitFiles(env, repo, branch, files, message);
+    const result = await commitFiles(env, repo, branch, projectFiles, message);
     await transitionTask(env, taskId, "running", "completed", result);
     return json({ task_id: taskId, status: "completed", result }, 200, origin);
   } catch (error) {
