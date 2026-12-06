@@ -1400,6 +1400,23 @@
       if (!saveResponse.ok || !saveData.project?.id) throw new Error(saveData.error || (settings.lang === "ar" ? "تعذر حفظ ملفات المشروع." : "The generated files could not be saved."));
       const workspaceUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id);
       const reviewPassed = buildData.ready_for_review === true;
+      let projectCheckNote = settings.lang === "ar" ? "تعذّر إكمال الفحص الثابت." : "Static checks could not be completed.";
+      try {
+        const checkResponse = await fetch("/api/project-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
+          body: JSON.stringify({ files: generatedFiles }),
+          signal: abortController.signal
+        });
+        const checkData = await checkResponse.json().catch(() => ({}));
+        if (checkResponse.ok) {
+          projectCheckNote = settings.lang === "ar"
+            ? (checkData.passed ? "الفحص البرمجي الثابت اجتاز." : "الفحص الثابت وجد أخطاء: " + (checkData.errors || []).join(" ")) +
+              ((checkData.warnings || []).length ? " ملاحظات: " + checkData.warnings.slice(0, 3).join(" ") : "")
+            : (checkData.passed ? "Static project checks passed." : "Static checks found issues: " + (checkData.errors || []).join(" ")) +
+              ((checkData.warnings || []).length ? " Warnings: " + checkData.warnings.slice(0, 3).join(" ") : "");
+        }
+      } catch {}
       let repositorySaveStatus = "not_attempted";
       let repositorySaveNote = settings.lang === "ar"
         ? "لم تجتز الملفات مراجعة الجودة؛ لذلك لم تُرسل إلى مستودع المشاريع."
