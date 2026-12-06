@@ -130,6 +130,13 @@ function parsePlannerPlan(value) {
     return null;
   }
 }
+function isValidPlannerPlan(plan) {
+  return Boolean(
+    plan && typeof plan.goal === "string" && plan.goal.trim() &&
+    Array.isArray(plan.steps) && plan.steps.length >= 2 && plan.steps.length <= 7 &&
+    plan.steps.every(step => step && typeof step.title === "string" && step.title.trim())
+  );
+}
 function shouldCreateTaskPlan(message, analysis) {
   const complexity = analysis && analysis.result && analysis.result.complexity;
   const multiStep = /(step.?by.?step|plan|build|create|develop|implement|integrate|workflow|project|عدة مراحل|خطوة|خطة|ابني|أنشئ|طوّر|طور|نفّذ|نفذ|اربط|مشروع)/i.test(String(message || ""));
@@ -421,8 +428,8 @@ export async function onRequestPost({ request, env }) {
         if (env.TASK_PLANNER) {
           try {
             const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, actorName, plannerPayload);
-            if (plannerOutcome?.status === "completed" && plannerOutcome.result &&
-                typeof plannerOutcome.result === "object" && !plannerOutcome.result.parse_error) {
+            if (plannerOutcome?.status === "completed" && isValidPlannerPlan(plannerOutcome.result) &&
+                !plannerOutcome.result.parse_error) {
               parsedPlan = plannerOutcome.result;
               independentAgents.results.task_planner = plannerOutcome;
               if (!independentAgents.used.includes("task_planner")) independentAgents.used.push("task_planner");
@@ -455,7 +462,7 @@ export async function onRequestPost({ request, env }) {
             };
           }
         }
-        if (parsedPlan && typeof parsedPlan.goal === "string" && Array.isArray(parsedPlan.steps)) {
+        if (isValidPlannerPlan(parsedPlan)) {
           taskPlan = {
             status: "ready", goal: parsedPlan.goal.slice(0, 500),
             steps: parsedPlan.steps.slice(0, 7).map((step, index) => ({
