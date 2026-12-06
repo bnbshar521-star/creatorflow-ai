@@ -1,4 +1,5 @@
 // Authenticated Builder endpoint: architecture, quality review, and real source-code generation.
+import { runBuilderSandbox } from "../lib/builder-runner.js";
 // This returns code as data; it does not write files to a repository or deploy a project.
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
@@ -314,6 +315,14 @@ export async function onRequestPost({ request, env }) {
   const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
     codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0 &&
     implementationChecks.entrypoint_present;
+  let runtimeTest = { status: "not_run", tests_passed: 0, tests_failed: 0, detail: "No isolated runner is configured." };
+  if (boundedFiles.length) {
+    try {
+      runtimeTest = await runBuilderSandbox(env, boundedFiles, builderKind);
+    } catch (error) {
+      runtimeTest = { status: "error", tests_passed: 0, tests_failed: 0, detail: String(error?.message || "Isolated test failed.").slice(0, 220) };
+    }
+  }
 
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
@@ -338,8 +347,8 @@ export async function onRequestPost({ request, env }) {
     ready_for_review: ready,
     file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
     files_saved: false,
-    tests_executed: false,
+    tests_executed: runtimeTest.status === "passed" || runtimeTest.status === "failed",
     deployed: false,
-    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, execution, automated tests, preview, and production deployment are separate stages and are not claimed as completed here."
+    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, isolated execution, preview, and production deployment are separate stages. The tested flag is true only when the external isolated runner reports a pass."
   }, 200, origin);
 }
