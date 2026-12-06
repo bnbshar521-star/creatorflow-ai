@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { runAgentTextModel } from "./oss-runtime.js";
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const MAX_INPUT_CHARS = 14000;
@@ -46,7 +47,7 @@ async function runAgent(ctx, env, request, config) {
   const promptData = JSON.stringify({ latestUserMessage, recentHistory, conversationMemory, researchContext, draftReply, reviewFindings }).slice(0, MAX_INPUT_CHARS);
 
   try {
-    const modelResult = await env.AI.run(MODEL, {
+    const modelResult = await runAgentTextModel(env, {
       messages: [
         {
           role: "system",
@@ -71,7 +72,7 @@ async function runAgent(ctx, env, request, config) {
     // instead of failing the whole request at the first parse error.
     if (result.parse_error) {
       const repairInput = String(result.raw_output || raw).slice(0, 7000);
-      const repairResult = await env.AI.run(MODEL, {
+      const repairResult = await runAgentTextModel(env, {
         messages: [
           {
             role: "system",
