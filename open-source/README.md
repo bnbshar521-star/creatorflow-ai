@@ -18,13 +18,16 @@ open-source/docker-compose.yml provides Ollama, Qdrant and SearXNG. Ports bind t
 2. Copy open-source/.env.example to open-source/.env and replace the example secret.
 3. Run: docker compose -f open-source/docker-compose.yml --env-file open-source/.env up -d
 4. Pull a model: docker exec -it creatorflow-ollama ollama pull qwen3:8b
-5. For local Pages/Functions testing, set OLLAMA_BASE_URL=http://127.0.0.1:11434.
+5. Start the Whisper service; its first start downloads model files and needs disk space and internet access.
+6. For local Pages/Functions testing, set `OLLAMA_BASE_URL=http://127.0.0.1:11434` and `WHISPER_BASE_URL=http://127.0.0.1:9000`.
+7. Set `WHISPER_API_KEY` in the Pages secrets and `WHISPER_BASE_URL` to a secured HTTPS endpoint before enabling remote transcription. Never expose port 9000 publicly without HTTPS and authentication.
 6. Do not expose Ollama, Qdrant, or SearXNG directly to the public internet.
 
 ## Planned adapters (not yet connected)
 - Images: the ComfyUI API adapter is implemented; a self-hosted ComfyUI server, model checkpoint, and workflow configuration are still required.
 - Coding/build execution: OpenHands in a separate isolated sandbox. Never mount a production host filesystem or unrestricted Docker socket into a public customer-facing agent.
-- Speech-to-text: Whisper.
+- Speech-to-text: self-hosted Whisper server (`hwdsl2/whisper-server`) with an authenticated OpenAI-compatible transcription endpoint; Arabic transcription depends on using a multilingual Whisper model.
+- Text-to-speech: not connected yet. Arabic voice generation remains unavailable until a self-hosted TTS engine and a voice model with a compatible license are selected and tested.
 - Long-running jobs: durable queue and worker process.
 - Document retrieval: Qdrant with an embedding model and per-user access filters.
 
@@ -38,3 +41,7 @@ Self-hosting avoids per-request vendor API charges, but not hardware, electricit
 ## ComfyUI configuration
 
 Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and COMFYUI_WORKFLOW_JSON to the contents of open-source/comfyui-workflow.example.json after replacing YOUR_MODEL_CHECKPOINT.safetensors with a checkpoint installed on your ComfyUI server. The workflow must keep the {{PROMPT}} placeholder. Optional COMFYUI_API_TOKEN or Cloudflare Access service-token variables can protect a reverse-proxy endpoint. Do not publish an unauthenticated ComfyUI server.
+
+## Self-hosted speech-to-text
+
+The `whisper` service exposes a loopback-only port 9000 and requires `WHISPER_API_KEY`. The Pages endpoint uses `WHISPER_BASE_URL` and forwards uploaded audio to `/v1/audio/transcriptions`. This path is preferred over managed transcription when configured. It does not enable text-to-speech; Arabic TTS remains a separate planned integration.
