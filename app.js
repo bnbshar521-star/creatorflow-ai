@@ -672,6 +672,9 @@
     bubble.className = "bubble" + (message.error ? " error" : "");
     bubble.innerHTML = formatContent(message.content);
     enhanceGeneratedImages(bubble);
+    if (message.role === "assistant" && window.CreatorFlowVideoRenderer) {
+      window.CreatorFlowVideoRenderer.attach(col, message.content, settings.lang === "ar" ? "ar" : "en");
+    }
 
     col.appendChild(bubble);
     if (message.role === "user" && Array.isArray(message.imageData) && message.imageData.length) {
