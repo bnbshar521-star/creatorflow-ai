@@ -736,18 +736,17 @@
           button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>';
         }, 1400);
       });
-      actions.querySelector('[data-action="speak"]').addEventListener("click", (event) => {
+      actions.querySelector('[data-action="speak"]').addEventListener("click", async (event) => {
         const button = event.currentTarget;
-        if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
-          alert(settings.lang === "ar" ? "ميزة القراءة الصوتية غير مدعومة في هذا المتصفح." : "Read aloud is not supported in this browser.");
-          return;
-        }
+        const canBrowserSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
         if (button.classList.contains("is-speaking")) {
-          window.speechSynthesis.cancel();
+          window.speechSynthesis?.cancel();
+          if (currentSpeechAudio) { currentSpeechAudio.pause(); currentSpeechAudio = null; }
           button.classList.remove("is-speaking");
           return;
         }
-        window.speechSynthesis.cancel();
+        window.speechSynthesis?.cancel();
+        if (currentSpeechAudio) { currentSpeechAudio.pause(); currentSpeechAudio = null; }
         document.querySelectorAll('[data-action="speak"].is-speaking').forEach((item) => item.classList.remove("is-speaking"));
         const plainText = message.content
           .replace(/```[\s\S]*?```/g, " ")
@@ -757,8 +756,41 @@
           .replace(/https?:\/\/\S+/g, " ")
           .replace(/\s+/g, " ").trim();
         if (!plainText) return;
-        const utterance = new SpeechSynthesisUtterance(plainText);
         const isArabic = /[\u0600-\u06FF]/.test(plainText);
+        if (!isArabic && typeof window.creatorFlowGetAccessToken === "function") {
+          try {
+            const token = await window.creatorFlowGetAccessToken();
+            if (token) {
+              const response = await fetch("/api/speech", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+                body: JSON.stringify({ action: "synthesize", text: plainText.slice(0, 1800) })
+              });
+              if (response.ok) {
+                const audioUrl = URL.createObjectURL(await response.blob());
+                const audio = new Audio(audioUrl);
+                currentSpeechAudio = audio;
+                button.classList.add("is-speaking");
+                const cleanup = () => {
+                  button.classList.remove("is-speaking");
+                  if (currentSpeechAudio === audio) currentSpeechAudio = null;
+                  URL.revokeObjectURL(audioUrl);
+                };
+                audio.onended = cleanup;
+                audio.onerror = cleanup;
+                try { await audio.play(); return; }
+                catch (error) { cleanup(); throw error; }
+              }
+            }
+          } catch (error) {
+            console.warn("AI speech playback unavailable; using device voice if available.", error);
+          }
+        }
+        if (!canBrowserSpeak) {
+          alert(settings.lang === "ar" ? "ميزة القراءة الصوتية غير متاحة حالياً على هذا الجهاز." : "Read aloud is not available on this device right now.");
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(plainText);
         const voices = window.speechSynthesis.getVoices();
         const languageVoices = voices.filter((voice) => String(voice.lang || "").toLowerCase().startsWith(isArabic ? "ar" : "en"));
         const preferredVoice = languageVoices.find((voice) => /male|masculine|natural|neural/i.test(voice.name)) || languageVoices[0];
