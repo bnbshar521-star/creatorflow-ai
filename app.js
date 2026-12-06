@@ -1064,13 +1064,15 @@
           if (!response.ok || !data.job) throw new Error(data.error || "Could not continue document analysis.");
           job = data.job;
           steps += 1;
+          if (job.error_message) break;
         }
         jobs.push({ id: job.id, name: document.name, status: job.status, completed_chunks: job.completed_chunks, total_chunks: job.total_chunks, included_chunks: (job.summaries || []).length });
         const summaryText = (job.summaries || []).map((item) => item.summary).join("\n\n");
         if (summaryText) {
           sections.push("DOCUMENT: " + document.name + "\nANALYSIS STATUS: " + (job.status === "completed" ? "complete" : "partial; saved progress is available") + "\n" + summaryText);
         } else {
-          throw new Error(job.error_message || "The analysis returned no summary.");
+          fallback.push(document.name);
+          sections.push("DOCUMENT EXTRACT (analysis paused; resumable job saved): " + document.name + "\n" + document.content);
         }
       } catch (error) {
         fallback.push(document.name);
@@ -1113,6 +1115,7 @@
           if (!response.ok || !data.job) throw new Error(data.error || "Could not continue the saved analysis.");
           job = data.job;
           steps += 1;
+          if (job.error_message) break;
         }
         const fresh = (job.summaries || []).slice(Number(jobRef.included_chunks || 0));
         if (fresh.length) {
