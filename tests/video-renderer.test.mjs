@@ -10,12 +10,13 @@ const validatePlan = sandbox.window.CreatorFlowVideoRenderer.validatePlan;
 
 test("video renderer accepts a valid storyboard and calculates duration", () => {
   const result = validatePlan({ title: "Demo", scenes: [
-    { duration_seconds: 5, on_screen_text: "Opening" },
+    { duration_seconds: 5, on_screen_text: "Opening", dialogue_or_voiceover: "Welcome to the video." },
     { duration_seconds: 7, visuals: "A calm city skyline" }
   ] });
   assert.equal(result.total, 12);
   assert.equal(result.scenes.length, 2);
   assert.equal(result.scenes[0].title, "Opening");
+  assert.equal(result.scenes[0].voice, "Welcome to the video.");
 });
 
 test("video renderer rejects empty storyboards and more than 24 scenes", () => {
