@@ -98,7 +98,19 @@ async function commitFiles(env, repo, branch, files, message) {
   const token = env.GITHUB_TOKEN;
   if (!token) throw new Error("Execution bridge is not configured: GITHUB_TOKEN is missing.");
   const base = `https://api.github.com/repos/${repo}`;
-  const ref = await githubRequest(`${base}/git/ref/heads/${encodeURIComponent(branch)}`, token);
+  let ref;
+  try {
+    ref = await githubRequest(`${base}/git/ref/heads/${encodeURIComponent(branch)}`, token);
+  } catch (error) {
+    if (!/404|not found/i.test(String(error?.message || ""))) throw error;
+    const mainRef = await githubRequest(`${base}/git/ref/heads/main`, token);
+    await githubRequest(`${base}/git/refs`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: mainRef.object.sha })
+    });
+    ref = await githubRequest(`${base}/git/ref/heads/${encodeURIComponent(branch)}`, token);
+  }
   const parentSha = ref.object?.sha;
   if (!parentSha) throw new Error("Could not resolve the target branch.");
   const parent = await githubRequest(`${base}/git/commits/${parentSha}`, token);
