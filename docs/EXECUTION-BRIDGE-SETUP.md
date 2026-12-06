@@ -4,8 +4,9 @@
 
 - `/api/build-task` authenticates Google users and starts a Durable Object Builder task.
 - The Builder generates source files and reviews them.
-- The browser saves accepted project files to the user's Supabase workspace.
-- `/api/execution` is a separate authenticated GitHub commit bridge. It is deliberately not called automatically by the Builder: generated customer code must not be committed into the CreatorFlow application repository or production branch.
+- `/api/build-plan` now calls `/api/execution` automatically only when the generated files pass the Builder quality gate and all encrypted execution settings are present.
+- The execution bridge writes customer files only to the dedicated projects repository, on an isolated `generated/<project-uuid>` branch, under that user's folder. It never writes to the CreatorFlow application repository.
+- If the secrets are not configured yet, code generation still returns its reviewed files and reports `execution.status: "awaiting_secrets"`; it does not claim the files were saved.
 - `/api/health` reports only whether required bindings/secrets are configured. It never returns secret values.
 
 ## Required Cloudflare Pages production secrets
@@ -27,11 +28,11 @@ Repeat configuration for Preview only if preview deployments need the bridge. Sa
 1. Open `https://creatorflow-ai-at6.pages.dev/api/health`.
 2. Confirm `ai`, `search_database`, `builder_tasks`, `website_builder`, and `app_builder` are true.
 3. Confirm both secret checks are true before testing `/api/execution`.
-4. Sign in with Google before calling protected Builder and execution endpoints.
-5. Use a disposable dedicated repository first. The bridge creates an isolated `generated/<project-uuid>` branch from that repository's `main` branch and stores each user's files under `projects/<user-id>/`. Verify the resulting commit independently.
+4. Ensure the dedicated projects repository has a `main` branch (an initial README is sufficient).
+5. Sign in with Google and generate a small test project. When the quality gate passes, confirm the Builder response reports `execution.status: "saved"` and verify the commit on its isolated `generated/<project-uuid>` branch under `projects/<user-id>/`.
 
 ## Important limits
 
 - A successful Builder response means source files were generated and quality-reviewed; it does not mean the app was executed, tested in a runtime, or deployed.
-- The GitHub bridge writes commits only when called with valid credentials. It is not yet wired to an automatic customer-project publish action.
-- A real customer publishing workflow requires a dedicated repository per project (or a separate isolated Git provider integration), an explicit publish action, preview/test gates, and rollback support.
+- Automatic persistence is implemented, but it remains inactive until the owner configures the three encrypted settings above and creates the dedicated repository.
+- Saving source code is not the same as running or publishing a customer project. Runtime execution, preview URLs, explicit production publishing, test gates, and rollback support remain future work.
