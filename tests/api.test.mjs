@@ -414,6 +414,10 @@ test("Project workspace enforces file count, per-file and total size limits", ()
 });
 
 
+test("video with narration keeps video as the primary route", () => {
+  assert.equal(detectAgent("Create a video storyboard with English voiceover"), "video");
+});
+
 test("central brain selects bounded companion specialists for cross-discipline requests", () => {
   assert.deepEqual(detectCollaboratingAgents("Build a website with a complete UX design system", "website_builder"), ["design"]);
   assert.deepEqual(detectCollaboratingAgents("Create a video storyboard with English voiceover", "video"), ["audio"]);
