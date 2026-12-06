@@ -286,7 +286,9 @@ export async function onRequestPost({ request, env }) {
 
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
-  const boundedFiles = fileValidation.files;\n  const builderKind = detectBuilderKind(prompt, blueprint.project_type);\n  const implementationChecks = inspectBuilderOutput(boundedFiles, builderKind);
+  const boundedFiles = fileValidation.files;
+  const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+  const implementationChecks = inspectBuilderOutput(boundedFiles, builderKind);
 
   // Review the actual generated source files, not just the architecture blueprint.
   const implementationReviewOutcome = boundedFiles.length
