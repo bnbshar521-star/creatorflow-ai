@@ -42,6 +42,29 @@ test("Speech API requires a signed-in Google account", async () => {
   assert.equal(response.status, 401);
 });
 
+test("Speech API keeps metered inference disabled unless explicitly enabled", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch");
+  };
+  let modelCalled = false;
+  try {
+    const response = await speechPost({ request: request("/api/speech", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ action: "synthesize", text: "Hello" })
+    }), env: { AI: { run: async () => { modelCalled = true; return new Uint8Array([1]); } } } });
+    const data = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(data.code, "SPEECH_AI_DISABLED");
+    assert.equal(modelCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Speech API transcribes uploaded audio with multilingual Whisper", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -59,7 +82,7 @@ test("Speech API transcribes uploaded audio with multilingual Whisper", async ()
     const response = await speechPost({ request: request("/api/speech", {
       headers: { Authorization: "Bearer test-token" },
       body: form
-    }), env: { AI: { run: async (model, input) => {
+    }), env: { SPEECH_AI_ENABLED: "true", AI: { run: async (model, input) => {
       calledModel = model;
       modelInput = input;
       return { text: "مرحبا بكم", word_count: 2, transcription_info: { language: "ar" }, segments: [] };
