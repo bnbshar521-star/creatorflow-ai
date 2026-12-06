@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
-import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles, canUseOpenSourceBuilder } from "../functions/api/build-plan.js";
 import { onRequestPost as builderTaskPost, canStartOpenSourceBuildTask } from "../functions/api/build-task.js";
 import { onRequestGet as healthGet } from "../functions/api/health.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
@@ -499,4 +499,13 @@ test("health diagnostics probe Ollama and report readiness without exposing secr
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("synchronous Builder requires an explicitly ready self-hosted Ollama endpoint in strict OSS mode", () => {
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true" }), false);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_MODEL: "qwen3:8b", OSS_SPECIALISTS_READY: "true" }), false);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "false" }), false);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "true" }), true);
+  assert.equal(canUseOpenSourceBuilder({ OSS_ONLY: "false" }), true);
 });
