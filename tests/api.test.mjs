@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { onRequestPost as builderTaskPost, canStartOpenSourceBuildTask } from "../functions/api/build-task.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
 import { onRequestPost as speechPost, onRequestOptions as speechOptions } from "../functions/api/speech.js";
 import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
@@ -413,3 +414,34 @@ test("Project workspace enforces file count, per-file and total size limits", ()
   assert.ok(validateWorkspaceFiles(Array.from({length:5},(_,i)=>({path:`f${i}.txt`,content:"x".repeat(25000)}))).error);
 });
 
+
+test("background Builder requires a verified self-hosted model in strict OSS mode", async () => {
+  assert.equal(canStartOpenSourceBuildTask({ OSS_ONLY: "true" }), false);
+  assert.equal(canStartOpenSourceBuildTask({ OSS_ONLY: "true", OLLAMA_MODEL: "qwen3:8b", OSS_SPECIALISTS_READY: "true" }), false);
+  assert.equal(canStartOpenSourceBuildTask({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "true" }), true);
+
+  const originalFetch = globalThis.fetch;
+  let taskBindingCalled = false;
+  globalThis.fetch = async () => Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+  try {
+    const response = await builderTaskPost({
+      request: request("/api/build-task", {
+        headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+        body: JSON.stringify({ prompt: "Build a responsive website" })
+      }),
+      env: {
+        OSS_ONLY: "true",
+        BUILD_TASKS: {
+          idFromName() { taskBindingCalled = true; return "task"; },
+          get() { taskBindingCalled = true; return {}; }
+        }
+      }
+    });
+    const data = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(data.code, "OPEN_SOURCE_BUILDER_NOT_CONFIGURED");
+    assert.equal(taskBindingCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
