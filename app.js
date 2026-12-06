@@ -673,7 +673,31 @@
     bubble.innerHTML = formatContent(message.content);
     enhanceGeneratedImages(bubble);
     if (message.role === "assistant" && window.CreatorFlowVideoRenderer) {
-      window.CreatorFlowVideoRenderer.attach(col, message.content, settings.lang === "ar" ? "ar" : "en", message.videoPlan || null);
+      window.CreatorFlowVideoRenderer.attach(
+        col,
+        message.content,
+        settings.lang === "ar" ? "ar" : "en",
+        message.videoPlan || null,
+        async (prompt) => {
+          const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+          if (sessionError || !sessionData?.session?.access_token) {
+            throw new Error(settings.lang === "ar" ? "انتهت الجلسة. سجّل الدخول مجدداً." : "Your session expired. Sign in again.");
+          }
+          const response = await fetch("/api/generate-image", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + sessionData.session.access_token
+            },
+            body: JSON.stringify({ prompt, steps: 8 })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || typeof result.image !== "string" || !result.image) {
+            throw new Error(result.error || (settings.lang === "ar" ? "تعذّر إنشاء صورة المشهد." : "Could not generate this scene image."));
+          }
+          return result;
+        }
+      );
     }
 
     col.appendChild(bubble);
