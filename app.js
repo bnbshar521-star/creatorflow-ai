@@ -1068,7 +1068,8 @@
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Web search is unavailable.");
     if (!Array.isArray(data.results) || !data.results.length) {
-      throw new Error(settings.lang === "ar" ? "لم يعثر البحث على مصادر مناسبة. جرّب صياغة أخرى." : "No useful sources were found. Try a different query.");
+      const providerMessage = typeof data.message === "string" ? data.message : "";
+      throw new Error(providerMessage || (settings.lang === "ar" ? "لم يعثر البحث على مصادر مناسبة. جرّب صياغة أخرى." : "No useful sources were found. Try a different query."));
     }
     const sources = data.results.map((item, index) => {
       const title = String(item.title || "Untitled source").slice(0, 240);
