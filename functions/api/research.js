@@ -234,7 +234,18 @@ export async function onRequestPost({ request, env }) {
   let candidates = [];
   let provider = "";
 
-  if (env.TAVILY_API_KEY) {
+  // Prefer CreatorFlow's own indexed pages for discovery, but always fetch and
+  // verify each page again before presenting it as evidence.
+  if (env.SEARCH_DB) {
+    try {
+      candidates = await searchOwnIndex(env.SEARCH_DB, query);
+      if (candidates.length) provider = "CreatorFlow D1 index";
+    } catch {
+      providerFailures.push("CreatorFlow's internal search index could not be queried.");
+    }
+  }
+
+  if (!candidates.length && env.TAVILY_API_KEY) {
     try {
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
