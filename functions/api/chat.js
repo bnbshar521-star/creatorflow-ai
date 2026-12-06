@@ -204,6 +204,17 @@ async function callTaskRpc(env, functionName, args) {
   return response.json();
 }
 
+export function canUseSpecialistWorker(env = {}) {
+  return env.OSS_ONLY !== "true" || env.OSS_SPECIALISTS_READY === "true";
+}
+
+async function invokeIndependentAgent(env, namespace, actorName, payload, timeoutMs = 12000) {
+  if (!canUseSpecialistWorker(env)) {
+    throw new Error("Specialist worker is not yet confirmed on the self-hosted OSS runtime.");
+  }
+  return callIndependentAgent(namespace, actorName, payload, timeoutMs);
+}
+
 async function callIndependentAgent(namespace, actorName, payload, timeoutMs = 12000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Agent namespace is not configured.");
@@ -400,10 +411,10 @@ export async function onRequestPost({ request, env }) {
       researchContext: typeof body?.researchContext === "string" ? body.researchContext.slice(0, 5000) : ""
     };
     const [analysisOutcome, intentOutcome, researchOutcome] = await Promise.allSettled([
-      callIndependentAgent(env.MESSAGE_ANALYZER, actorName, agentPayload),
-      callIndependentAgent(env.INTENT_ANALYZER, actorName, agentPayload),
+      invokeIndependentAgent(env, env.MESSAGE_ANALYZER, actorName, agentPayload),
+      invokeIndependentAgent(env, env.INTENT_ANALYZER, actorName, agentPayload),
       agentPayload.researchContext && env.RESEARCH_ANALYST
-        ? callIndependentAgent(env.RESEARCH_ANALYST, actorName, agentPayload)
+        ? invokeIndependentAgent(env, env.RESEARCH_ANALYST, actorName, agentPayload)
         : Promise.resolve(null)
     ]);
     if (analysisOutcome.status === "fulfilled") {
@@ -448,7 +459,7 @@ export async function onRequestPost({ request, env }) {
         let plannerUsed = false;
         if (env.TASK_PLANNER) {
           try {
-            const plannerOutcome = await callIndependentAgent(env.TASK_PLANNER, actorName, plannerPayload);
+            const plannerOutcome = await invokeIndependentAgent(env, env.TASK_PLANNER, actorName, plannerPayload);
             if (plannerOutcome?.status === "completed" && isValidPlannerPlan(plannerOutcome.result) &&
                 !plannerOutcome.result.parse_error) {
               parsedPlan = plannerOutcome.result;
@@ -521,17 +532,17 @@ export async function onRequestPost({ request, env }) {
       conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : ""
     };
     try {
-      const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload, 45000);
+      const architecture = await invokeIndependentAgent(env, env.BUILDER_ARCHITECT, builderActorName, builderPayload, 45000);
       if (architecture?.result && typeof architecture.result === "object" && !architecture.result.parse_error) {
         const blueprint = architecture.result;
         const [reviewOutcome, codeOutcome] = await Promise.allSettled([
-          callIndependentAgent(env.BUILDER_QUALITY, builderActorName, {
+          invokeIndependentAgent(env, env.BUILDER_QUALITY, builderActorName, {
             latestUserMessage,
             recentHistory: safeMessages.slice(-4),
             draftReply: JSON.stringify(blueprint).slice(0, 7000)
           }, 90000),
           (selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER)
-            ? callIndependentAgent(selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
+            ? invokeIndependentAgent(env, selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
                 latestUserMessage,
                 recentHistory: safeMessages.slice(-3),
                 conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1000) : "",
@@ -616,7 +627,7 @@ export async function onRequestPost({ request, env }) {
         const [binding, resultKey] = specialistBindings[agent];
         const namespace = env[binding];
         if (!namespace) return { agent, resultKey, status: "not_configured" };
-        const outcome = await callIndependentAgent(namespace, actorName, {
+        const outcome = await invokeIndependentAgent(env, namespace, actorName, {
           latestUserMessage,
           recentHistory: safeMessages.slice(-8),
           conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 2500) : "",
@@ -647,7 +658,7 @@ export async function onRequestPost({ request, env }) {
     const rawConversationId = typeof body?.conversationId === "string" ? body.conversationId : "default";
     const conversationId = /^[A-Za-z0-9._:-]{1,100}$/.test(rawConversationId) ? rawConversationId : "default";
     try {
-      const checkpointOutcome = await callIndependentAgent(env.TASK_EXECUTOR, verifiedUser.id + ":" + conversationId, {
+      const checkpointOutcome = await invokeIndependentAgent(env, env.TASK_EXECUTOR, verifiedUser.id + ":" + conversationId, {
         latestUserMessage,
         recentHistory: safeMessages.slice(-8),
         conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : "",
@@ -666,7 +677,7 @@ export async function onRequestPost({ request, env }) {
     try {
       if (env.OSS_ONLY !== "true" && env.IMAGE_PROMPT_AGENT) {
         try {
-          const optimized = await callIndependentAgent(env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
+          const optimized = await invokeIndependentAgent(env, env.IMAGE_PROMPT_AGENT, verifiedUser.id + ":image-prompt", {
             latestUserMessage,
             draftReply: imagePrompt,
             recentHistory: safeMessages.slice(-4)
@@ -906,8 +917,8 @@ export async function onRequestPost({ request, env }) {
         draftReply: reply.trim()
       };
       const [factOutcome, qualityOutcome] = await Promise.allSettled([
-        callIndependentAgent(env.FACT_CHECKER, reviewActorName, reviewPayload),
-        callIndependentAgent(env.QUALITY_CONTROLLER, reviewActorName, reviewPayload)
+        invokeIndependentAgent(env, env.FACT_CHECKER, reviewActorName, reviewPayload),
+        invokeIndependentAgent(env, env.QUALITY_CONTROLLER, reviewActorName, reviewPayload)
       ]);
       const findings = {};
       if (factOutcome.status === "fulfilled") findings.fact_check = factOutcome.value.result;
