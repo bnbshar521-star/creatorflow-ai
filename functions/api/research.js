@@ -148,6 +148,75 @@ async function searchOwnIndex(db, query) {
     publishedDate: String(row.publishedDate || "").slice(0, 80)
   })).filter((item) => /^https:\/\//i.test(item.url));
 }
+
+function metaValue(html, key) {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\export async function onRequestPost");
+  const patterns = [
+    new RegExp('<meta[^>]*(?:property|name)=["\\']' + escaped + '["\\'][^>]*content=["\\']([^"\\']+)["\\']', "i"),
+    new RegExp('<meta[^>]*content=["\\']([^"\\']+)["\\'][^>]*(?:property|name)=["\\']' + escaped + '["\\']', "i")
+  ];
+  for (const re of patterns) { const m = html.match(re); if (m) return decodeHtml(m[1]); }
+  return "";
+}
+function articleDate(html) {
+  const candidates = [
+    metaValue(html, "article:published_time"), metaValue(html, "datePublished"),
+    metaValue(html, "pubdate"), metaValue(html, "publishdate"),
+    metaValue(html, "date"), metaValue(html, "DC.date.issued")
+  ];
+  const jsonDates = [...html.matchAll(/"datePublished"\s*:\s*"([^"]+)"/gi)].map(m => m[1]);
+  for (const raw of [...candidates, ...jsonDates]) {
+    const time = Date.parse(raw);
+    if (Number.isFinite(time)) return new Date(time).toISOString();
+  }
+  return "";
+}
+function articleText(html) {
+  const main = String(html || "")
+    .replace(/<(script|style|noscript|svg|nav|footer|header|form)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i);
+  const source = main?.[1] || html;
+  return stripHtml(source).slice(0, 6000);
+}
+function isCurrentNewsQuery(query) {
+  return /\b(latest|today|current|recent|breaking|news|this week|yesterday|2026)\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|هذا الأسبوع|الأسبوع الحالي/i.test(query);
+}
+async function verifySearchResults(items, query) {
+  const currentNews = isCurrentNewsQuery(query);
+  const now = Date.now();
+  const checked = await Promise.all((items || []).slice(0, 5).map(async (item) => {
+    try {
+      const parsed = new URL(item.url);
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password ||
+          /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0)/i.test(parsed.hostname)) return null;
+      const response = await fetch(parsed.href, {
+        redirect: "follow",
+        headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) return null;
+      const finalUrl = new URL(response.url);
+      if (!["http:", "https:"].includes(finalUrl.protocol)) return null;
+      const html = (await response.text()).slice(0, 1200000);
+      const content = articleText(html);
+      if (content.length < 280) return null;
+      const publishedDate = articleDate(html) || String(item.publishedDate || "");
+      const publishedTime = Date.parse(publishedDate);
+      if (currentNews && (!Number.isFinite(publishedTime) || publishedTime > now + 86400000 || now - publishedTime > 30 * 86400000)) return null;
+      const title = metaValue(html, "og:title") || (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || item.title);
+      return {
+        title: stripHtml(title).slice(0, 240),
+        url: finalUrl.href,
+        content: content.slice(0, 2600),
+        publishedDate: Number.isFinite(publishedTime) ? new Date(publishedTime).toISOString() : "",
+        fetchedAt: new Date(now).toISOString(),
+        verificationStatus: "page_fetched_content_extracted"
+      };
+    } catch { return null; }
+  }));
+  return checked.filter(Boolean);
+}
+
 export async function onRequestPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return reply({ error: "Origin not allowed." }, 403, origin);
@@ -158,111 +227,72 @@ export async function onRequestPost({ request, env }) {
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (query.length < 3 || query.length > 400) return reply({ error: "Search query must contain 3 to 400 characters." }, 400, origin);
 
-  // Prefer CreatorFlow's own index when it has matching documents. An empty
-  // index must not block configured live providers such as Tavily or Google.
-  let ownIndexAvailable = false;
+  // Never use cached/internal index entries as proof of live or current facts.
+  // Search providers only discover candidate URLs; every candidate is fetched and checked.
   const providerFailures = [];
-  if (env.SEARCH_DB) {
-    try {
-      const results = await searchOwnIndex(env.SEARCH_DB, query);
-      ownIndexAvailable = true;
-      if (results.length) {
-        return reply({ provider: "CreatorFlow Search", results, indexStatus: "ready" }, 200, origin);
-      }
-    } catch {
-      // Continue to a configured external provider if the private index is unavailable.
-    }
-  }
+  let candidates = [];
+  let provider = "";
 
-  // Optional provider fallbacks remain disabled unless an operator configures one.
   if (env.TAVILY_API_KEY) {
     try {
       const response = await fetch("https://api.tavily.com/search", {
         method: "POST",
         headers: { "Authorization": `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, search_depth: "basic", max_results: 5, include_answer: false }),
+        body: JSON.stringify({ query, search_depth: "advanced", max_results: 8, include_answer: false }),
         signal: AbortSignal.timeout(12000)
       });
       const data = await response.json().catch(() => ({}));
-      if (response.ok) {
-        const results = normalizeTavilyResults(data.results);
-        if (results.length) return reply({ provider: "Tavily", results }, 200, origin);
-        providerFailures.push("Tavily returned no usable results.");
-      } else {
-        providerFailures.push(response.status === 429 ? "Tavily usage limit reached." : "Tavily returned an error.");
-      }
-    } catch {
-      providerFailures.push("Tavily could not be reached.");
-    }
+      if (response.ok) { candidates = normalizeTavilyResults(data.results); provider = "Tavily"; }
+      else providerFailures.push("Tavily search failed.");
+    } catch { providerFailures.push("Tavily could not be reached."); }
   }
 
   const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
-  if (googleKey && googleEngine) {
+  if (!candidates.length && googleKey && googleEngine) {
     try {
       const url = new URL("https://www.googleapis.com/customsearch/v1");
-      url.searchParams.set("key", googleKey);
-      url.searchParams.set("cx", googleEngine);
-      url.searchParams.set("q", query);
-      url.searchParams.set("num", "5");
+      url.searchParams.set("key", googleKey); url.searchParams.set("cx", googleEngine);
+      url.searchParams.set("q", query); url.searchParams.set("num", "8");
       const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
-      if (response.ok) {
-        const results = normalizeGoogleResults(data.items);
-        if (results.length) return reply({ provider: "Google Programmable Search", results }, 200, origin);
-        providerFailures.push("Google Search returned no usable results.");
-      } else {
-        providerFailures.push("Google Search returned an error; check its key, engine ID, and quota.");
-      }
-    } catch {
-      providerFailures.push("Google Search could not be reached.");
-    }
+      if (response.ok) { candidates = normalizeGoogleResults(data.items); provider = "Google Programmable Search"; }
+      else providerFailures.push("Google Search failed.");
+    } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
-
-  // Keyless live search fallback. Unlike public SearXNG instances, this uses
-  // DuckDuckGo's HTML results endpoint and parses only result links/snippets.
-  try {
-    const results = await searchDuckDuckGo(query);
-    return reply({ provider: "DuckDuckGo", results }, 200, origin);
-  } catch {
-    providerFailures.push("DuckDuckGo could not return usable results.");
+  if (!candidates.length) {
+    try { candidates = await searchDuckDuckGo(query); provider = "DuckDuckGo"; }
+    catch { providerFailures.push("DuckDuckGo could not return usable results."); }
   }
 
-  if (env.SEARXNG_BASE_URL) {
+  if (!candidates.length && env.SEARXNG_BASE_URL) {
     try {
-      const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
+      const base = String(env.SEARXNG_BASE_URL).replace(/\\/+$/, "");
       const url = new URL(base + "/search");
-      url.searchParams.set("format", "json");
-      url.searchParams.set("q", query);
+      url.searchParams.set("format", "json"); url.searchParams.set("q", query);
       const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
-      if (response.ok) {
-        const results = normalizeSearxResults(data.results);
-        if (results.length) return reply({ provider: "Self-hosted SearXNG", results }, 200, origin);
-        providerFailures.push("SearXNG returned no usable results.");
-      } else {
-        providerFailures.push("SearXNG returned an error.");
-      }
-    } catch {
-      providerFailures.push("SearXNG could not be reached.");
-    }
+      if (response.ok) { candidates = normalizeSearxResults(data.results); provider = "Self-hosted SearXNG"; }
+      else providerFailures.push("SearXNG search failed.");
+    } catch { providerFailures.push("SearXNG could not be reached."); }
   }
 
-  if (ownIndexAvailable && !providerFailures.length) {
+  const results = await verifySearchResults(candidates, query);
+  if (results.length) {
     return reply({
-      provider: "CreatorFlow Search",
-      results: [],
-      indexStatus: "warming_up",
-      message: "The private search index has no matching documents yet, and no live search provider is configured."
+      provider,
+      results,
+      checkedAt: new Date().toISOString(),
+      freshnessPolicy: isCurrentNewsQuery(query) ? "News queries: dated pages from the last 30 days only." : "Page content fetched; publication dates shown when available.",
+      rejectedCandidates: Math.max(0, candidates.length - results.length)
     }, 200, origin);
   }
-  if (providerFailures.length) {
-    return reply({
-      error: "All configured live search providers failed or returned no usable sources.",
-      code: "SEARCH_PROVIDERS_UNAVAILABLE",
-      provider_failures: providerFailures
-    }, 502, origin);
-  }
-  return reply({ error: "CreatorFlow Search is not connected to a working index or live provider.", code: "SEARCH_NOT_CONFIGURED" }, 503, origin);
+  return reply({
+    error: "No source pages passed content and date verification. No unverified results are being presented.",
+    code: "NO_VERIFIED_SOURCES",
+    provider: provider || "none",
+    provider_failures: providerFailures,
+    checkedAt: new Date().toISOString()
+  }, 502, origin);
 }
