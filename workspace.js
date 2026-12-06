@@ -202,7 +202,34 @@
       $("buildPrompt").value = "";
       await loadProjects(saved.project.id);
       refreshPreview();
-      status("Project saved. " + saved.files_saved + " files are ready. " + (generated.ready_for_review ? "Independent review passed." : "Review is not marked as passed; inspect the result."), generated.ready_for_review ? "ok" : "");
+      let auditNote = "";
+      try {
+        const audit = await api("/api/project-check", {method:"POST",body:JSON.stringify({files:generatedFiles})});
+        auditNote = audit.passed
+          ? " Static checks passed (" + audit.file_count + " files)."
+          : " Static checks found issues: " + audit.errors.join(" ");
+        if (audit.warnings?.length) auditNote += " Warnings: " + audit.warnings.slice(0,3).join(" ");
+      } catch (auditError) {
+        auditNote = " Static checks could not complete: " + auditError.message;
+      }
+      let repositoryNote = "";
+      if (generated.ready_for_review) {
+        try {
+          const health = await fetch("/api/health",{cache:"no-store"}).then(r=>r.json());
+          const checks = health.checks || {};
+          if (checks.supabase_service_role_secret && checks.github_token_secret && checks.dedicated_projects_repository) {
+            const backup = await api("/api/execution",{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({
+              branch:"generated/"+crypto.randomUUID(),
+              message:"CreatorFlow: save generated project",
+              files:generatedFiles.map(file=>({path:file.path,content:file.content}))
+            })});
+            repositoryNote = backup.status === "completed" ? " External repository backup saved." : " External repository backup was not confirmed.";
+          } else repositoryNote = " External repository backup is waiting for encrypted setup.";
+        } catch (backupError) {
+          repositoryNote = " Workspace copy is saved; external backup was not completed.";
+        }
+      }
+      status("Project saved. " + saved.files_saved + " files are ready." + auditNote + repositoryNote + " Static checks are not a substitute for running the app.", generated.ready_for_review ? "ok" : "");
     } catch (error) { status(error.message, "error"); }
     finally { setBusy(false); }
   }
