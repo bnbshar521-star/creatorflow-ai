@@ -1,7 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { runAgentTextModel } from "./oss-runtime.js";
 
-const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const MAX_INPUT_CHARS = 14000;
 
 function parseStructuredOutput(value) {
@@ -21,10 +20,6 @@ function parseStructuredOutput(value) {
 
 async function runAgent(ctx, env, request, config) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return Response.json({ error: "Workers AI binding is unavailable." }, { status: 503 });
-  }
-
   let input;
   try { input = await request.json(); }
   catch { return Response.json({ error: "Invalid JSON." }, { status: 400 }); }
@@ -104,7 +99,8 @@ async function runAgent(ctx, env, request, config) {
 
     return Response.json({
       agent: config.name,
-      model: MODEL,
+      model: modelResult?.model || env.OLLAMA_MODEL || "self-hosted-open-model",
+      provider: modelResult?.provider || "unknown",
       result,
       status: result.parse_error ? "parse_error" : "completed"
     });
