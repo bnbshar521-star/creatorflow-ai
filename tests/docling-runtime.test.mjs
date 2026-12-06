@@ -35,3 +35,23 @@ test("Docling adapter rejects empty extracted content", async () => {
     await assert.rejects(() => convertDocumentWithDocling({ DOCLING_BASE_URL: "https://docs.example.com" }, file), /no extracted text/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+import { chunkDocumentText, summarizeChunkCoverage } from "../functions/lib/document-chunks.js";
+
+test("document chunking covers long extracted text with overlap", () => {
+  const source = "Section heading\\n\\nA detailed paragraph with facts. ".repeat(600).trim();
+  const chunks = chunkDocumentText(source, { chunkSize: 3000, overlap: 250 });
+  assert.ok(chunks.length > 1);
+  assert.equal(chunks[0].start, 0);
+  assert.equal(chunks.at(-1).end, source.length);
+  for (let index = 1; index < chunks.length; index++) {
+    assert.ok(chunks[index].start < chunks[index - 1].end);
+    assert.ok(chunks[index].start > chunks[index - 1].start);
+  }
+  assert.equal(summarizeChunkCoverage(chunks, source).complete, true);
+});
+
+test("document chunker enforces bounded chunk sizes", () => {
+  const chunks = chunkDocumentText("x".repeat(50000), { chunkSize: 999999, overlap: 999999 });
+  assert.ok(chunks.every(chunk => chunk.characters <= 12000));
+});
