@@ -122,7 +122,7 @@ export async function onRequestPost({ request, env }) {
     const generated = await env.AI.run("@cf/deepgram/aura-2-en", {
       text,
       encoding: "mp3",
-      speaker: "asteria"
+      speaker: "orion"
     });
     let audioBody = generated;
     if (generated instanceof Response) audioBody = generated.body;
