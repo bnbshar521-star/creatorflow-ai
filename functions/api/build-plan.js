@@ -55,7 +55,7 @@ export function validateBuilderFiles(rawFiles) {
   return { files, rejected: Math.max(0, (Array.isArray(rawFiles) ? rawFiles.length : 0) - files.length), totalCharacters };
 }
 
-async function callAgent(namespace, actorName, payload) {
+async function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Builder agent binding is not configured.");
   }
@@ -64,7 +64,7 @@ async function callAgent(namespace, actorName, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(45000)
+    signal: AbortSignal.timeout(Math.max(1000, Math.min(Number(timeoutMs) || 45000, 90000)))
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error([result.error || "Builder agent request failed.", result.detail].filter(Boolean).join(": "));
@@ -205,7 +205,7 @@ export async function onRequestPost({ request, env }) {
             ? "Implement the application in this approved blueprint. This project runs on CreatorFlow's Cloudflare Pages + Pages Functions + Supabase stack; use that stack by default and do not introduce MongoDB, Express, a separate Node server, or paid services unless the user explicitly requests them. For an online store, create a coherent working MVP slice covering catalogue, product details, search/filter, cart quantity changes, server-validated order creation, stock validation, customer order history, and admin-only product/order management. Include schema/migration files, complete endpoint files, frontend files, authorization and validation, and meaningful tests. Never output disconnected snippets or pretend a feature works when only a placeholder exists. Do not claim execution or deployment."
             : "Implement the responsive website in this approved blueprint as complete semantic HTML, CSS and accessible interactions compatible with the existing Cloudflare Pages deployment. Do not invent backend behavior or claim execution or deployment."
         }).slice(0, 7000)
-      }).then((result) => ({ ...result, builder_agent: builderKind }));
+      }, 90000).then((result) => ({ ...result, builder_agent: builderKind }));
     })()
   ]);
 
@@ -237,7 +237,7 @@ export async function onRequestPost({ request, env }) {
           },
           instruction: "RETRY: The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. For an online store, prioritize the storefront, styles, client interactions, Supabase migration/schema, and secure server API/auth checks. Do not return a plan instead of files. Do not claim code was executed or deployed."
         }).slice(0, 5000)
-      });
+      }, 90000);
       if (Array.isArray(retry.result?.files) && retry.result.files.length) {
         codeGeneration = retry.result;
         codeError = null;
@@ -264,11 +264,12 @@ export async function onRequestPost({ request, env }) {
             path: file.path,
             language: file.language || "",
             purpose: file.purpose || "",
-            content: file.content.slice(0, 700)
+            content: file.content.slice(0, Math.max(180, Math.min(1400, Math.floor(7600 / Math.max(1, boundedFiles.length)))))
           })),
+          review_coverage_note: "Every generated file is listed; code excerpts are evenly budgeted across files.",
           rejected_file_count: fileValidation.rejected
         }).slice(0, 9000)
-      })])
+      }, 90000)])
     : [{ status: "rejected", reason: new Error("No valid source files were generated.") }];
   const qualityReview = implementationReviewOutcome[0]?.status === "fulfilled"
     ? implementationReviewOutcome[0].value.result
