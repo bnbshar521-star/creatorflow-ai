@@ -1029,9 +1029,12 @@
       alert(settings.lang === "ar" ? "اكتب عبارة البحث أولاً؛ لن نرسل محتوى الملفات المرفقة إلى محرك البحث." : "Enter a search query first. Attached file contents will not be sent to the search provider.");
       return;
     }
-    const fileContext = pendingFiles.map((file) =>
-      `\n\n--- ${t("fileContextLabel")}: ${file.name} ---\n${file.content}\n--- End of ${file.name} ---`
-    ).join("");
+    const fileContext = pendingFiles.map((file) => {
+      const chunkMarkers = Array.isArray(file.chunks) && file.chunks.length
+        ? file.chunks.map((chunk) => `\n[Document chunk ${chunk.index + 1}; source characters ${chunk.start}-${chunk.end}]\n`).join("")
+        : "";
+      return `\n\n--- ${t("fileContextLabel")}: ${file.name} ---\n${chunkMarkers}${file.content}\n--- End of ${file.name} ---`;
+    }).join("");
     const imageNote = pendingImages.length ? (settings.lang === "ar" ? "صور مرفقة: " : "Attached images: ") + pendingImages.map((image) => image.name).join(", ") : "";
     const text = [promptText, fileContext, imageNote, pendingFiles.length ? t("fileUntrusted") : ""].filter(Boolean).join("\n\n");
 
