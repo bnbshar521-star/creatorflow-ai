@@ -104,6 +104,7 @@ export async function onRequestPost({ request, env }) {
   // Prefer CreatorFlow's own index when it has matching documents. An empty
   // index must not block configured live providers such as Tavily or Google.
   let ownIndexAvailable = false;
+  const providerFailures = [];
   if (env.SEARCH_DB) {
     try {
       const results = await searchOwnIndex(env.SEARCH_DB, query);
@@ -126,13 +127,15 @@ export async function onRequestPost({ request, env }) {
         signal: AbortSignal.timeout(12000)
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) return reply({
-        error: response.status === 429 ? "The live search provider has reached its current usage limit. Please try again later." : "Tavily Search returned an error.",
-        code: response.status === 429 ? "SEARCH_RATE_LIMITED" : "TAVILY_SEARCH_FAILED"
-      }, response.status === 429 ? 429 : 502, origin);
-      return reply({ provider: "Tavily", results: normalizeTavilyResults(data.results) }, 200, origin);
+      if (response.ok) {
+        const results = normalizeTavilyResults(data.results);
+        if (results.length) return reply({ provider: "Tavily", results }, 200, origin);
+        providerFailures.push("Tavily returned no usable results.");
+      } else {
+        providerFailures.push(response.status === 429 ? "Tavily usage limit reached." : "Tavily returned an error.");
+      }
     } catch {
-      return reply({ error: "Tavily Search could not be reached. Please try again.", code: "TAVILY_SEARCH_UNAVAILABLE" }, 502, origin);
+      providerFailures.push("Tavily could not be reached.");
     }
   }
 
@@ -147,10 +150,15 @@ export async function onRequestPost({ request, env }) {
       url.searchParams.set("num", "5");
       const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) return reply({ error: "Google Search returned an error. Check the Google API key, search engine ID, and quota.", code: "GOOGLE_SEARCH_FAILED" }, 502, origin);
-      return reply({ provider: "Google Programmable Search", results: normalizeGoogleResults(data.items) }, 200, origin);
+      if (response.ok) {
+        const results = normalizeGoogleResults(data.items);
+        if (results.length) return reply({ provider: "Google Programmable Search", results }, 200, origin);
+        providerFailures.push("Google Search returned no usable results.");
+      } else {
+        providerFailures.push("Google Search returned an error; check its key, engine ID, and quota.");
+      }
     } catch {
-      return reply({ error: "Google Search could not be reached. Please try again.", code: "GOOGLE_SEARCH_UNAVAILABLE" }, 502, origin);
+      providerFailures.push("Google Search could not be reached.");
     }
   }
 
@@ -162,20 +170,32 @@ export async function onRequestPost({ request, env }) {
       url.searchParams.set("q", query);
       const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) return reply({ error: "The configured search service returned an error.", code: "SEARCH_PROVIDER_FAILED" }, 502, origin);
-      return reply({ provider: "Self-hosted SearXNG", results: normalizeSearxResults(data.results) }, 200, origin);
+      if (response.ok) {
+        const results = normalizeSearxResults(data.results);
+        if (results.length) return reply({ provider: "Self-hosted SearXNG", results }, 200, origin);
+        providerFailures.push("SearXNG returned no usable results.");
+      } else {
+        providerFailures.push("SearXNG returned an error.");
+      }
     } catch {
-      return reply({ error: "The configured search service could not be reached.", code: "SEARCH_PROVIDER_UNAVAILABLE" }, 502, origin);
+      providerFailures.push("SearXNG could not be reached.");
     }
   }
 
-  if (ownIndexAvailable) {
+  if (ownIndexAvailable && !providerFailures.length) {
     return reply({
       provider: "CreatorFlow Search",
       results: [],
       indexStatus: "warming_up",
       message: "The private search index has no matching documents yet, and no live search provider is configured."
     }, 200, origin);
+  }
+  if (providerFailures.length) {
+    return reply({
+      error: "All configured live search providers failed or returned no usable sources.",
+      code: "SEARCH_PROVIDERS_UNAVAILABLE",
+      provider_failures: providerFailures
+    }, 502, origin);
   }
   return reply({ error: "CreatorFlow Search is not connected to a working index or live provider.", code: "SEARCH_NOT_CONFIGURED" }, 503, origin);
 }
