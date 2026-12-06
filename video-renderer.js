@@ -36,8 +36,9 @@ async function exportWebm(p,status,lang){
  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="creatorflow-storyboard-"+Date.now()+".webm";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  status.textContent=(lang==="ar"?"اكتمل التصدير · ":"Export complete · ")+(blob.size/1048576).toFixed(2)+" MB";
 }
-function attach(container,content,lang){
- const p=planFrom(content);if(!p||container.querySelector(".cf-video-export"))return;
+function attach(container,content,lang,providedPlan){
+ const p=providedPlan&&Array.isArray(providedPlan.scenes)?providedPlan:planFrom(content);if(!p||container.querySelector(".cf-video-export"))return;
+ try{check(p);}catch{return;}
  const row=document.createElement("div");row.className="cf-video-export";
  const btn=document.createElement("button");btn.type="button";btn.className="btn-ghost";btn.textContent=lang==="ar"?"تصدير معاينة فيديو WebM":"Export WebM video preview";
  const status=document.createElement("span");status.className="cf-video-export-status";status.setAttribute("role","status");
