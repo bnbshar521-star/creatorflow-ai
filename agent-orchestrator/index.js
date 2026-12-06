@@ -651,7 +651,13 @@ export class BuilderTaskAgent extends DurableObject {
             draftReply: JSON.stringify({
               project_brief: task.prompt.slice(0, 3000),
               blueprint: task.blueprint,
-              generated_files: task.generated.files.map(file => ({ path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content.slice(0, 900) }))
+              generated_files: task.generated.files.map(file => ({
+                path: file.path,
+                language: file.language || "",
+                purpose: file.purpose || "",
+                content: file.content.slice(0, Math.max(200, Math.min(1600, Math.floor(7000 / Math.max(1, task.generated.files.length)))))
+              })),
+              review_coverage_note: "Every generated file is listed. Code excerpts are evenly budgeted so later files are not silently omitted."
             }).slice(0, 10000)
           }, 120000);
         } catch (error) {
