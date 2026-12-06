@@ -32,7 +32,7 @@ services:
     environment:
       PORT: "8787"
       OLLAMA_INTERNAL_URL: http://ollama:11434
-      OLLAMA_GATEWAY_TOKEN: \${OLLAMA_GATEWAY_TOKEN:?Set a long random OLLAMA_GATEWAY_TOKEN in .env}
+      OLLAMA_GATEWAY_TOKEN: ${OLLAMA_GATEWAY_TOKEN:?Set a long random OLLAMA_GATEWAY_TOKEN in .env}
     volumes:
       - ./ollama-gateway.mjs:/app/ollama-gateway.mjs:ro
     ports:
