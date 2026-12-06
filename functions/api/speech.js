@@ -114,6 +114,9 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  if (env.OSS_ONLY === "true") {
+    return json({ error: "Text-to-speech is not connected to a self-hosted engine yet.", code: "OSS_TTS_NOT_CONFIGURED" }, 503, origin);
+  }
   if (!env.AI || typeof env.AI.run !== "function") {
     return json({ error: "Speech synthesis is not configured. Self-hosted Arabic TTS will be added separately.", code: "TTS_NOT_CONFIGURED" }, 503, origin);
   }
