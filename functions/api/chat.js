@@ -183,7 +183,7 @@ async function callTaskRpc(env, functionName, args) {
   return response.json();
 }
 
-async function callIndependentAgent(namespace, actorName, payload) {
+async function callIndependentAgent(namespace, actorName, payload, timeoutMs = 12000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Agent namespace is not configured.");
   }
@@ -193,7 +193,7 @@ async function callIndependentAgent(namespace, actorName, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(Math.max(1000, Math.min(Number(timeoutMs) || 12000, 90000)))
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "Independent agent request failed.");
@@ -500,7 +500,7 @@ export async function onRequestPost({ request, env }) {
       conversationMemory: typeof body?.conversationSummary === "string" ? body.conversationSummary.slice(0, 1800) : ""
     };
     try {
-      const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload);
+      const architecture = await callIndependentAgent(env.BUILDER_ARCHITECT, builderActorName, builderPayload, 45000);
       if (architecture?.result && typeof architecture.result === "object" && !architecture.result.parse_error) {
         const blueprint = architecture.result;
         const [reviewOutcome, codeOutcome] = await Promise.allSettled([
@@ -508,7 +508,7 @@ export async function onRequestPost({ request, env }) {
             latestUserMessage,
             recentHistory: safeMessages.slice(-4),
             draftReply: JSON.stringify(blueprint).slice(0, 7000)
-          }),
+          }, 90000),
           (selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER)
             ? callIndependentAgent(selectedAgent === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER, builderActorName, {
                 latestUserMessage,
@@ -520,7 +520,7 @@ export async function onRequestPost({ request, env }) {
                     ? "Implement the application described by this approved blueprint. Generate complete, coherent source files for the core user journey, including server-side authorization, validation, data access and tests where relevant. Return exact relative file paths and runnable setup instructions. Do not claim execution or deployment."
                     : "Implement the website described by this approved blueprint. Generate a complete responsive, accessible website with semantic HTML, CSS, progressive enhancement, SEO metadata and working local interactions. Return exact relative file paths and setup instructions. Do not invent backend behavior or claim execution or deployment."
                 }).slice(0, 7000)
-              })
+              }, 90000)
             : Promise.reject(new Error(selectedAgent === "app_builder" ? "App Builder binding is not configured." : "Website Builder binding is not configured."))
         ]);
         independentAgents.results.builder_architecture = architecture;
