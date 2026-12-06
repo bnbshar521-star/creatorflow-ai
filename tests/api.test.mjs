@@ -396,7 +396,7 @@ test("Builder chooses the dedicated app or website specialist", () => {
   assert.equal(detectBuilderKind("Create a simple landing page for my shop"), "website_builder");
 });
 
-test("Builder file validation rejects unsafe and oversized paths", () => {
+test("Builder file validation rejects unsafe paths but accepts normal backend and migration paths", () => {
   const result = validateBuilderFiles([
     { path: "index.html", content: "<main>ok</main>" },
     { path: "../private.txt", content: "bad" },
@@ -404,11 +404,18 @@ test("Builder file validation rejects unsafe and oversized paths", () => {
     { path: ".env.local", content: "SECRET=x" },
     { path: "src\\\\bad.js", content: "bad" },
     { path: "index.html", content: "duplicate" },
-    { path: "src/app.js", content: "console.log('ok')" }
+    { path: "src/app.js", content: "console.log('ok')" },
+    { path: "functions/api/tasks.js", content: "export const tasks = [];" },
+    { path: "supabase/migrations/0001_tasks.sql", content: "create table tasks (id text);" },
+    { path: "config/secrets.json", content: "{ \"secret\": true }" }
   ]);
-  assert.deepEqual(result.files.map((file) => file.path), ["index.html", "src/app.js"]);
-  assert.equal(result.rejected, 5);
-  assert.equal(result.totalCharacters, 32);
+  assert.deepEqual(result.files.map((file) => file.path), [
+    "index.html", "src/app.js", "functions/api/tasks.js", "supabase/migrations/0001_tasks.sql"
+  ]);
+  assert.equal(result.rejected, 6);
+  assert.equal(result.totalCharacters, result.files.reduce((sum, file) => sum + file.content.length, 0));
+  const controlCharacterPath = validateBuilderFiles([{ path: "bad\\u0001name.txt", content: "bad" }]);
+  assert.equal(controlCharacterPath.files.length, 0);
 });
 
 test("Builder file validation rejects files beyond per-file and total output limits", () => {
@@ -474,3 +481,114 @@ test("Project workspace enforces file count, per-file and total size limits", ()
   assert.ok(validateWorkspaceFiles(Array.from({length:5},(_,i)=>({path:`f${i}.txt`,content:"x".repeat(25000)}))).error);
 });
 
+
+test("Builder generates, quality-reviews, and returns a saveable website implementation", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "builder-test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch: " + String(input));
+  };
+
+  const calls = [];
+  const namespace = (name, result) => ({
+    idFromName: (id) => ({ id, name }),
+    get: (id) => ({
+      fetch: async (_url, init) => {
+        calls.push({ name: id.name, payload: JSON.parse(init.body) });
+        return Response.json({ agent: id.name, result, status: "completed" });
+      }
+    })
+  });
+  const blueprint = {
+    project_type: "website", project_summary: "A portfolio website",
+    target_users: ["Visitors"], requirements: ["Responsive layout"],
+    assumptions: [], stack: { frontend: "HTML, CSS and JavaScript", backend: "", database: "", hosting: "Cloudflare Pages" },
+    pages: [{ path: "/", purpose: "Home", sections: ["Hero", "Projects"] }],
+    security_requirements: [], risks: [], open_questions: []
+  };
+  const files = [
+    { path: "index.html", language: "html", purpose: "Website entry point", content: "<!doctype html><html><head><title>Portfolio</title></head><body><main><h1>Portfolio</h1></main></body></html>" },
+    { path: "styles.css", language: "css", purpose: "Responsive styles", content: "body{font-family:system-ui;margin:0;padding:2rem}" },
+    { path: "app.js", language: "javascript", purpose: "Progressive enhancement", content: "document.documentElement.dataset.ready='true';" }
+  ];
+  try {
+    const response = await builderPost({ request: request("/api/build-plan", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ prompt: "Create a responsive portfolio website", conversationId: "website-test" })
+    }), env: {
+      BUILDER_ARCHITECT: namespace("architect", blueprint),
+      BUILDER_QUALITY: namespace("quality", { verdict: "pass", score: 96, issues: [], required_fixes: [] }),
+      WEBSITE_BUILDER: namespace("website_builder", { summary: "Portfolio generated", files, implementation_steps: [], setup_instructions: [], acceptance_criteria: [], tests: [], security_checks: [], blockers: [] })
+    } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.status, "code_generated");
+    assert.equal(data.builder_kind, "website_builder");
+    assert.equal(data.code_generation.files.length, 3);
+    assert.equal(data.file_validation.accepted, 3);
+    assert.equal(data.ready_for_review, true);
+    assert.equal(data.files_saved, false);
+    assert.equal(data.tests_executed, false);
+    assert.equal(data.deployed, false);
+    assert.ok(calls.some(call => call.name === "architect"));
+    assert.ok(calls.some(call => call.name === "website_builder"));
+    assert.ok(calls.filter(call => call.name === "quality").length >= 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Builder routes full-stack application briefs to the App Builder and validates its files", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "builder-test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch: " + String(input));
+  };
+
+  const calls = [];
+  const namespace = (name, result) => ({
+    idFromName: (id) => ({ id, name }),
+    get: (id) => ({
+      fetch: async (_url, init) => {
+        calls.push({ name: id.name, payload: JSON.parse(init.body) });
+        return Response.json({ agent: id.name, result, status: "completed" });
+      }
+    })
+  });
+  const blueprint = {
+    project_type: "web_application", project_summary: "A task dashboard",
+    target_users: ["Team members"], requirements: ["Sign in", "Manage tasks"],
+    assumptions: [], stack: { frontend: "HTML, CSS and JavaScript", backend: "Cloudflare Pages Functions", database: "Supabase", hosting: "Cloudflare Pages" },
+    pages: [{ path: "/", purpose: "Dashboard", sections: ["Tasks"] }],
+    security_requirements: ["Authenticate users", "Enforce ownership on the server"], risks: [], open_questions: []
+  };
+  const files = [
+    { path: "index.html", language: "html", purpose: "Dashboard UI", content: "<!doctype html><html><body><main id='app'>Tasks</main></body></html>" },
+    { path: "functions/api/tasks.js", language: "javascript", purpose: "Authenticated task API", content: "export async function onRequestGet(){return Response.json({tasks:[]});}" },
+    { path: "supabase/migrations/0001_tasks.sql", language: "sql", purpose: "Task schema", content: "create table if not exists public.tasks (id uuid primary key);" }
+  ];
+  try {
+    const response = await builderPost({ request: request("/api/build-plan", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ prompt: "Build a SaaS task dashboard with accounts, database, and backend API", conversationId: "app-test" })
+    }), env: {
+      BUILDER_ARCHITECT: namespace("architect", blueprint),
+      BUILDER_QUALITY: namespace("quality", { verdict: "pass", score: 94, issues: [], required_fixes: [] }),
+      APP_BUILDER: namespace("app_builder", { summary: "Task dashboard generated", files, implementation_steps: [], setup_instructions: [], acceptance_criteria: [], tests: [], security_checks: [], blockers: [] })
+    } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.builder_kind, "app_builder");
+    assert.equal(data.code_generation.builder_agent, "app_builder");
+    assert.equal(data.file_validation.accepted, 3);
+    assert.equal(data.ready_for_review, true);
+    assert.ok(calls.some(call => call.name === "app_builder"));
+    assert.equal(calls.some(call => call.name === "website_builder"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -31,7 +31,7 @@ export function detectBuilderKind(prompt, projectType = "") {
   if (/full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|product catalog|inventory|order management|payment integration|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون|بوابة دفع/i.test(request)) return "app_builder";
   if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم|برمجة/i.test(request)) return "app_builder";
   if (/website|web site|landing page|portfolio site|موقع|صفحة هبوط|صفحة ويب/i.test(request)) return "website_builder";
-  if (/(^|[_\\s-])(mobile_app|native_app|web_app|saas|dashboard|software|application)([_\\s-]|$)/i.test(project)) return "app_builder";
+  if (/(^|[_\s-])(mobile_app|native_app|web_app|saas|dashboard|software|application)([_\s-]|$)/i.test(project)) return "app_builder";
   return "website_builder";
 }
 
@@ -43,9 +43,9 @@ export function validateBuilderFiles(rawFiles) {
     const content = typeof file?.content === "string" ? file.content : "";
     const baseName = path.split("/").pop().toLowerCase();
     if (!path || path.length > 180 || path.startsWith("/") || path.includes("\\") ||
-        /[\\u0000-\\u001f]/.test(path) ||
+        /[\u0000-\u001f]/.test(path) ||
         path.split("/").some((part) => !part || part === "." || part === "..") ||
-        baseName === ".env" || baseName.startsWith(".env.") || /^secrets?\\./i.test(baseName) ||
+        baseName === ".env" || baseName.startsWith(".env.") || /^secrets?\./i.test(baseName) ||
         !content || content.length > 30000 || seenPaths.has(path)) return false;
     seenPaths.add(path);
     return true;
@@ -149,8 +149,8 @@ export async function onRequestPost({ request, env }) {
   // from the user's explicit brief and the already-configured project stack.
   if (!architecture?.result || architecture.result.parse_error) {
     const rawDetail = String(architectureError?.message || "Unknown Builder Architect failure")
-      .replace(/[\\r\\n\\t]+/g, " ")
-      .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [redacted]")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/Bearer\s+[^\s]+/gi, "Bearer [redacted]")
       .slice(0, 240);
     const missingBinding = /binding is not configured/i.test(rawDetail);
     if (missingBinding) {
