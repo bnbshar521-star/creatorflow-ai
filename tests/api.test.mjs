@@ -199,6 +199,46 @@ test("Live research falls back to Tavily when the private index has no matches",
   }
 });
 
+test("Live research rejects private IP results and unsafe redirect destinations", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    if (url.includes("api.tavily.com/search")) {
+      return Response.json({ results: [
+        { title: "Private address", url: "https://169.254.169.254/latest/meta-data", content: "candidate" },
+        { title: "Redirecting page", url: "https://public.example/redirect", content: "candidate" }
+      ] });
+    }
+    if (url === "https://public.example/redirect") {
+      return new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/private" } });
+    }
+    if (url.includes("html.duckduckgo.com/html/")) {
+      return new Response("<html><body>No matching public results</body></html>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+      });
+    }
+    throw new Error("Unexpected fetch: " + url);
+  };
+  try {
+    const response = await researchPost({ request: request("/api/research", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ query: "security research sources" })
+    }), env: { TAVILY_API_KEY: "test-key" } });
+    const data = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(data.code, "NO_VERIFIED_SOURCES");
+    assert.ok(calls.includes("https://public.example/redirect"));
+    assert.equal(calls.some((url) => url.includes("169.254.169.254") || url.includes("127.0.0.1")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Live research fails over from unavailable Tavily to Google Search", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
