@@ -861,7 +861,7 @@ export async function onRequestPost({ request, env }) {
               }
               buffer += decoder.decode();
               if (buffer.trim()) handleSseLine(buffer);
-              if (!fullReply.trim()) throw new Error("Workers AI returned an empty stream.");
+              if (!fullReply.trim()) throw new Error("The configured AI model returned an empty stream.");
               if (task?.id) {
                 await callTaskRpc(env, "transition_agent_task", {
                   p_task_id: task.id,
@@ -885,7 +885,7 @@ export async function onRequestPost({ request, env }) {
                   });
                 } catch {}
               }
-              send({ type: "error", error: "Workers AI could not complete this response. Please try again." });
+              send({ type: "error", error: "The configured AI model could not complete this response. Please try again." });
               controller.close();
             } finally {
               try { reader.releaseLock(); } catch {}
@@ -905,7 +905,7 @@ export async function onRequestPost({ request, env }) {
 
     let reply = result?.response || result?.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) {
-      return json({ error: "Workers AI returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
+      return json({ error: "The configured AI model returned an empty response.", code: "EMPTY_AI_RESPONSE" }, 502, origin);
     }
 
     let reviewStatus = "not_configured";
@@ -1004,8 +1004,8 @@ export async function onRequestPost({ request, env }) {
     const status = /429|capacity|rate.?limit/i.test(message) ? 429 : 502;
     return json({
       error: status === 429
-        ? "The free AI capacity is busy or has reached its daily limit. Please try again later."
-        : "Workers AI could not complete this request. Please try again.",
+        ? "The configured AI service is busy or has reached its request limit. Please try again later."
+        : "The configured AI model could not complete this request. Check the self-hosted model service and try again.",
       code: status === 429 ? "AI_CAPACITY_LIMIT" : "AI_PROVIDER_ERROR"
     }, status, origin);
   }
