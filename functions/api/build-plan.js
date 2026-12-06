@@ -24,6 +24,13 @@ export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
 }
 
+export function canUseOpenSourceBuilder(env = {}) {
+  // Strict OSS mode is enabled only when a self-hosted endpoint is configured
+  // and an operator has explicitly confirmed that the specialist runtime is ready.
+  return env.OSS_ONLY !== "true" ||
+    (Boolean(env.OLLAMA_BASE_URL) && env.OSS_SPECIALISTS_READY === "true");
+}
+
 export function detectBuilderKind(prompt, projectType = "") {
   const request = String(prompt || "");
   const project = String(projectType || "");
@@ -98,8 +105,11 @@ export async function onRequestPost({ request, env }) {
     (Array.isArray(user?.identities) && user.identities.some((identity) => identity.provider === "google"));
   if (!user?.id || !isGoogleUser) return json({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin);
 
-  if (env.OSS_ONLY === "true") {
-    return json({ error: "The self-hosted coding agent is not connected yet. The Builder will not use managed agents while OSS_ONLY is enabled.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
+  if (!canUseOpenSourceBuilder(env)) {
+    return json({
+      error: "The self-hosted coding model is not configured and verified yet. The Builder will not use managed agents while OSS_ONLY is enabled.",
+      code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED"
+    }, 503, origin);
   }
 
   let body;
