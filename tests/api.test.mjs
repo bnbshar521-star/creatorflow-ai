@@ -33,6 +33,56 @@ test("Live research API rejects requests without a signed-in Google session", as
   assert.equal(response.status, 401);
 });
 
+test("Live research falls back to Tavily when the private index has no matches", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    if (url.includes("api.tavily.com/search")) {
+      return Response.json({ results: [{ title: "Fresh result", url: "https://example.com/article", content: "Current source excerpt" }] });
+    }
+    throw new Error("Unexpected fetch: " + url);
+  };
+  try {
+    const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
+    const response = await researchPost({ request: request("/api/research", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ query: "latest technology update" })
+    }), env: { SEARCH_DB: db, TAVILY_API_KEY: "test-key" } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.provider, "Tavily");
+    assert.equal(data.results[0].title, "Fresh result");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Live research reports an empty private index without pretending it found sources", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("No external provider should be called.");
+  };
+  try {
+    const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
+    const response = await researchPost({ request: request("/api/research", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ query: "a topic without indexed documents" })
+    }), env: { SEARCH_DB: db } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.indexStatus, "warming_up");
+    assert.deepEqual(data.results, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Live research API blocks unapproved origins and supports CORS preflight", async () => {
   const blocked = await researchPost({ request: new Request("https://creatorflow-ai-at6.pages.dev/api/research", {
     method: "POST",
