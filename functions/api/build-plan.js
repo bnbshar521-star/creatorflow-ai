@@ -277,6 +277,46 @@ export async function onRequestPost({ request, env }) {
   const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
     codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0;
 
+  // Persist only quality-approved projects. Until the owner adds the encrypted
+  // Cloudflare secrets, generation remains usable and no customer data is sent
+  // to an external repository.
+  let execution = { status: "not_attempted", reason: "Project has not passed the Builder quality gate." };
+  if (ready) {
+    const executionConfigured = !!env.SUPABASE_SERVICE_ROLE_KEY &&
+      !!env.GITHUB_TOKEN &&
+      typeof env.PROJECTS_GITHUB_REPOSITORY === "string" &&
+      env.PROJECTS_GITHUB_REPOSITORY.includes("/") &&
+      env.PROJECTS_GITHUB_REPOSITORY !== "bnbshar521-star/creatorflow-ai";
+    if (!executionConfigured) {
+      execution = { status: "awaiting_secrets", reason: "Generated files are ready. Add the encrypted execution secrets and dedicated projects repository to enable automatic saving." };
+    } else {
+      const projectId = crypto.randomUUID();
+      const idempotencyKey = crypto.randomUUID();
+      try {
+        const executionResponse = await fetch(new URL("/api/execution", request.url), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`,
+            "Idempotency-Key": idempotencyKey
+          },
+          body: JSON.stringify({
+            branch: `generated/${projectId}`,
+            message: "CreatorFlow: save generated project",
+            files: boundedFiles.map(({ path, content }) => ({ path, content }))
+          }),
+          signal: AbortSignal.timeout(45000)
+        });
+        const executionBody = await executionResponse.json().catch(() => ({}));
+        execution = executionResponse.ok
+          ? { status: "saved", task_id: executionBody.task_id, result: executionBody.result }
+          : { status: "failed", error: String(executionBody.error || "Project persistence failed.").slice(0, 300) };
+      } catch (error) {
+        execution = { status: "failed", error: String(error?.message || "Project persistence request failed.").slice(0, 300) };
+      }
+    }
+  }
+
   return json({
     status: codeGeneration ? "code_generated" : "blueprint_ready",
     project_type: blueprint.project_type || "web_application",
@@ -298,9 +338,12 @@ export async function onRequestPost({ request, env }) {
     code_generation_error: codeError,
     ready_for_review: ready,
     file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
-    files_saved: false,
+    execution,
+    files_saved: execution.status === "saved",
     tests_executed: false,
     deployed: false,
-    note: "The Builder has reviewed the generated source draft and returned files for the workspace. Saving, execution, automated tests, preview, and production deployment are separate stages and are not claimed as completed here."
+    note: execution.status === "saved"
+      ? "The quality-approved project files were committed to an isolated generated branch in the dedicated projects repository. Runtime execution, automated project tests, preview, and production deployment are not claimed as completed."
+      : "The Builder returned reviewed source files. Automatic saving is waiting for encrypted Cloudflare execution secrets and a dedicated projects repository; runtime execution, automated tests, preview, and deployment are not claimed as completed."
   }, 200, origin);
 }
