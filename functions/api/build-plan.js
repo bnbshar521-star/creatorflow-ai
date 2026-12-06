@@ -29,7 +29,7 @@ export function detectBuilderKind(prompt, projectType = "") {
   const project = String(projectType || "");
   // Commerce projects with real workflows belong to the App Builder.
   if (/full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|product catalog|inventory|order management|payment integration|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون|بوابة دفع/i.test(request)) return "app_builder";
-  if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|برامج?|منصة|لوحة تحكم|برمجة/i.test(request)) return "app_builder";
+  if (/mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|برنامج|برامج|منصة|لوحة تحكم|برمجة/i.test(request)) return "app_builder";
   if (/website|web site|landing page|portfolio site|موقع|صفحة هبوط|صفحة ويب/i.test(request)) return "website_builder";
   if (/(^|[_\s-])(mobile_app|native_app|web_app|saas|dashboard|software|application)([_\s-]|$)/i.test(project)) return "app_builder";
   return "website_builder";
