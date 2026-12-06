@@ -12,7 +12,7 @@ function safePath(path) {
 }
 function normalizeLocalPath(base, reference) {
   const clean = reference.split(/[?#]/, 1)[0];
-  if (!clean || clean.startsWith("/") || clean.startsWith("#")) return "";
+  if (!clean || clean.startsWith("#")) return "";
   const parts = (base ? base.split("/").slice(0, -1) : []).concat(clean.split("/"));
   const result = [];
   for (const part of parts) {
