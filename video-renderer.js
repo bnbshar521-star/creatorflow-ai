@@ -10,7 +10,7 @@ function planFrom(content){
 }
 function check(p){
  if(!p||!Array.isArray(p.scenes)||!p.scenes.length||p.scenes.length>24)throw Error("Storyboard needs 1–24 scenes.");
- let total=0;const scenes=p.scenes.map((s,i)=>{const d=Number(s&&s.duration_seconds);if(!Number.isFinite(d)||d<=0||d>MAX)throw Error("Invalid duration in scene "+(i+1));total+=d;return{d,title:String(s.on_screen_text||s.visuals||("Scene "+(i+1))).slice(0,180),detail:String(s.dialogue_or_voiceover||s.action||"").slice(0,300),visuals:String(s.visuals||"").slice(0,900),camera:String(s.camera||"").slice(0,250),action:String(s.action||"").slice(0,400),caption:String(s.on_screen_text||s.dialogue_or_voiceover||"").slice(0,300)};});
+ let total=0;const scenes=p.scenes.map((s,i)=>{const d=Number(s&&s.duration_seconds);if(!Number.isFinite(d)||d<=0||d>MAX)throw Error("Invalid duration in scene "+(i+1));total+=d;return{d,title:String(s.on_screen_text||s.visuals||("Scene "+(i+1))).slice(0,180),detail:String(s.dialogue_or_voiceover||s.action||"").slice(0,300),visuals:String(s.visuals||"").slice(0,900),camera:String(s.camera||"").slice(0,250),action:String(s.action||"").slice(0,400),caption:String(s.on_screen_text||s.dialogue_or_voiceover||"").slice(0,300),voice:String(s.dialogue_or_voiceover||"").slice(0,1800)};});
  if(total>MAX)throw Error("Browser export is limited to 3 minutes.");return{scenes,total};
 }
 function wrap(ctx,text,maxWidth,maxLines){
@@ -40,19 +40,19 @@ function subtitleFile(p){
 async function loadImage(dataUrl){
  return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("Could not load a generated scene image."));img.src=dataUrl;});
 }
-async function exportWebm(p,status,lang,images){
+async function exportWebm(p,status,lang,images,voiceovers){
  const v=check(p);if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error("This browser does not support WebM export. Update Chrome and try again.");
- const c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d"),stream=c.captureStream(24);
+ const c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d"),stream=c.captureStream(24);\n let audioContext=null;
  const mime=["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));if(!mime)throw Error("No supported WebM encoder is available.");
- const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000}),chunks=[];
+ if(voiceovers&&voiceovers.size){const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)throw Error("This browser does not support audio mixing.");audioContext=new AudioCtx();const destination=audioContext.createMediaStreamDestination();for(const track of destination.stream.getAudioTracks())stream.addTrack(track);await audioContext.resume();}\n const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000}),chunks=[];
  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
  const done=new Promise((resolve,reject)=>{rec.onstop=()=>resolve(new Blob(chunks,{type:mime}));rec.onerror=()=>reject(Error("Video encoder failed."));});
- let frame=0;const total=Math.round(v.total*24);rec.start(200);
+ let frame=0;const total=Math.round(v.total*24);\n if(audioContext){let offset=0;for(let i=0;i<v.scenes.length;i++){const bytes=voiceovers.get(i);if(bytes){const buffer=await audioContext.decodeAudioData(bytes.slice(0));const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const startAt=audioContext.currentTime+0.25+offset;source.start(startAt);if(buffer.duration>v.scenes[i].d)source.stop(startAt+v.scenes[i].d);}offset+=v.scenes[i].d;}}\n rec.start(200);
  try{for(let i=0;i<v.scenes.length;i++){const s=v.scenes[i],count=Math.max(1,Math.round(s.d*24));for(let j=0;j<count;j++){draw(x,s,i,v.scenes.length,(frame+1)/total,p.video_goal||p.title,images.get(i)||null);frame++;if(frame%12===0){status.textContent=(lang==="ar"?"جارٍ التصدير ":"Rendering ")+Math.round(frame/total*100)+"%";await new Promise(r=>setTimeout(r,0));}await new Promise(r=>setTimeout(r,1000/24));}}}catch(e){rec.stop();stream.getTracks().forEach(t=>t.stop());throw e;}
- rec.stop();const blob=await done;stream.getTracks().forEach(t=>t.stop());if(!blob.size)throw Error("The exported video is empty.");
+ rec.stop();const blob=await done;stream.getTracks().forEach(t=>t.stop());if(audioContext)await audioContext.close();if(!blob.size)throw Error("The exported video is empty.");
  downloadBlob(blob,"creatorflow-video-"+Date.now()+".webm");status.textContent=(lang==="ar"?"اكتمل التصدير · ":"Export complete · ")+(blob.size/1048576).toFixed(2)+" MB";
 }
-function attach(container,content,lang,providedPlan,generateImage){
+function attach(container,content,lang,providedPlan,generateImage,generateVoice){
  const p=providedPlan&&Array.isArray(providedPlan.scenes)?providedPlan:planFrom(content);if(!p||container.querySelector(".cf-video-export"))return;
  let validated;try{validated=check(p);}catch{return;}
  const row=document.createElement("div");row.className="cf-video-export";row.style.display="flex";row.style.flexWrap="wrap";row.style.gap="8px";row.style.alignItems="center";
@@ -61,11 +61,15 @@ function attach(container,content,lang,providedPlan,generateImage){
  imageBtn.title=lang==="ar"?"قد يستهلك رصيد مزوّد الصور المتصل.":"May use credits from your configured image provider.";
  imageBtn.disabled=typeof generateImage!=="function";
  imageBtn.addEventListener("click",async()=>{imageBtn.disabled=true;try{for(let i=0;i<validated.scenes.length;i++){status.textContent=(lang==="ar"?"إنشاء صورة المشهد ":"Generating scene image ")+(i+1)+"/"+validated.scenes.length;const s=p.scenes[i];const prompt=[p.visual_style||"Cinematic realistic visual style",p.continuity_rules||"",s.visuals||s.action||s.on_screen_text||("Scene "+(i+1)),s.camera||"", "Wide 16:9 composition, no text, no logos, consistent visual continuity."].filter(Boolean).join(". ").slice(0,1750);const data=await generateImage(prompt);if(!data||!data.image)throw Error(data?.error||"Image generation failed.");const mime=["image/jpeg","image/png","image/webp"].includes(data.mimeType)?data.mimeType:"image/jpeg";images.set(i,await loadImage("data:"+mime+";base64,"+data.image));}status.textContent=lang==="ar"?"اكتملت صور المشاهد.":"Scene images ready.";}catch(e){status.textContent=e.message||"Image generation failed.";}finally{imageBtn.disabled=false;}});
+ const voiceovers=new Map();
+ const voiceBtn=document.createElement("button");voiceBtn.type="button";voiceBtn.className="btn-ghost";voiceBtn.textContent=lang==="ar"?"إنشاء تعليق صوتي إنجليزي":"Generate English voiceover";voiceBtn.title=lang==="ar"?"يحتاج تفعيل خدمة الصوت وقد يستهلك رصيداً.":"Requires enabled speech service and may use provider credits.";
+ voiceBtn.disabled=typeof generateVoice!=="function"||!validated.scenes.some(s=>s.voice.trim());
+ voiceBtn.addEventListener("click",async()=>{voiceBtn.disabled=true;try{for(let i=0;i<validated.scenes.length;i++){const textValue=validated.scenes[i].voice.trim();if(!textValue)continue;status.textContent=(lang==="ar"?"إنشاء الصوت للمشهد ":"Generating voice for scene ")+(i+1);voiceovers.set(i,await generateVoice(textValue));}status.textContent=lang==="ar"?"اكتمل التعليق الصوتي.":"Voiceover ready.";}catch(e){status.textContent=e.message||"Voice generation failed.";}finally{voiceBtn.disabled=false;}});
  const exportBtn=document.createElement("button");exportBtn.type="button";exportBtn.className="btn-ghost";exportBtn.textContent=lang==="ar"?"تصدير فيديو WebM":"Export WebM video";
- exportBtn.addEventListener("click",async()=>{exportBtn.disabled=true;try{await exportWebm(p,status,lang,images);}catch(e){status.textContent=e.message||"Export failed";}finally{exportBtn.disabled=false;}});
+ exportBtn.addEventListener("click",async()=>{exportBtn.disabled=true;try{await exportWebm(p,status,lang,images,voiceovers);}catch(e){status.textContent=e.message||"Export failed";}finally{exportBtn.disabled=false;}});
  const srtBtn=document.createElement("button");srtBtn.type="button";srtBtn.className="btn-ghost";srtBtn.textContent=lang==="ar"?"تنزيل الترجمة SRT":"Download SRT subtitles";
  srtBtn.addEventListener("click",()=>{const blob=new Blob([subtitleFile(validated)],{type:"text/plain;charset=utf-8"});downloadBlob(blob,"creatorflow-subtitles.srt");status.textContent=lang==="ar"?"تم تجهيز ملف الترجمة.":"Subtitle file exported.";});
- row.append(imageBtn,exportBtn,srtBtn,status);container.appendChild(row);
+ row.append(imageBtn,voiceBtn,exportBtn,srtBtn,status);container.appendChild(row);
 }
 window.CreatorFlowVideoRenderer={attach,validatePlan:check};
 })();
