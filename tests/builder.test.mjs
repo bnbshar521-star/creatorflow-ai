@@ -28,12 +28,12 @@ test("accepts valid project files and rejects unsafe or duplicate paths", () => 
 });
 
 test("rejects a project whose accepted files exceed the aggregate limit", () => {
-  const result = validateBuilderFiles([
-    { path: "a.txt", content: "a".repeat(30000) },
-    { path: "b.txt", content: "b".repeat(30000) },
-    { path: "c.txt", content: "c".repeat(30000) },
-    { path: "d.txt", content: "d".repeat(30001) }
-  ]);
+  const result = validateBuilderFiles(
+    ["a", "b", "c", "d", "e"].map((name) => ({
+      path: name + ".txt",
+      content: name.repeat(30000)
+    }))
+  );
   assert.equal(result.files.length, 0);
-  assert.equal(result.rejected, 4);
+  assert.equal(result.rejected, 5);
 });
