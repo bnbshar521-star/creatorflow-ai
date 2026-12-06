@@ -42,7 +42,15 @@ export async function onRequestPost({ request, env }) {
   if (!ALLOWED_EXTENSIONS.has(extension)) return json({ error: "Supported document formats: PDF, DOCX, XLSX, PPTX, RTF, ODT and ODS.", code: "DOCUMENT_TYPE_UNSUPPORTED" }, 415, origin);
   try {
     const result = await convertDocumentWithDocling(env, file);
-    return json({ name: String(file.name).slice(0, 180), text: result.text, status: result.status, processingTime: result.processingTime, provider: "self-hosted-docling" }, 200, origin);
+    return json({
+      name: String(file.name).slice(0, 180),
+      text: result.text,
+      chunks: result.chunks,
+      coverage: result.coverage,
+      status: result.status,
+      processingTime: result.processingTime,
+      provider: "self-hosted-docling"
+    }, 200, origin);
   } catch (error) {
     const detail = String(error?.message || "Document extraction failed").replace(/[\r\n\t]+/g, " ").slice(0, 220);
     return json({ error: "Could not extract this document.", detail, code: "DOCUMENT_EXTRACTION_FAILED" }, 502, origin);
