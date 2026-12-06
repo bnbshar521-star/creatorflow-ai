@@ -151,7 +151,22 @@ export async function onRequestPost({ request, env }) {
       if (!found.length) return json({ error: "Document job not found.", code: "JOB_NOT_FOUND" }, 404, origin);
       job = found[0];
     } else return json({ error: "Use action 'start' with text or 'continue' with a jobId." }, 400, origin);
-    if (job.status !== "completed") job = await runNextChunk(env, auth.token, job);
+    if (job.status !== "completed") {
+      try {
+        job = await runNextChunk(env, auth.token, job);
+      } catch (stepError) {
+        const refreshed = await db(auth.token, `?id=eq.${encodeURIComponent(job.id)}&select=*`).catch(() => []);
+        if (refreshed.length) {
+          const saved = refreshed[0];
+          return json({
+            job: safeJob(saved),
+            next_action: saved.status === "completed" ? null : "continue",
+            warning: "This analysis step paused. The saved job can be resumed when the model service is available."
+          }, 200, origin);
+        }
+        throw stepError;
+      }
+    }
     return json({ job: safeJob(job), next_action: job.status === "completed" ? null : "continue" }, 200, origin);
   } catch (error) {
     const status = Number(error?.status) || 502;
