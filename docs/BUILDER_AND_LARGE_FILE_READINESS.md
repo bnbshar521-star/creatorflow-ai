@@ -26,13 +26,13 @@ Current limits remain intentionally unchanged:
 - Up to five attachments in one chat message.
 - Self-hosted Docling is required; `DOCLING_BASE_URL` must be configured and reachable.
 
-This change adds a reusable, bounded text chunker and coverage metadata to the Docling extraction response. A new chunk-analysis module can analyze excerpts in order, cap work per invocation, preserve completed chunk summaries, and resume when a caller supplies saved summaries. It reports the failed/next chunk and source character ranges. A new authenticated `/api/document-analysis` endpoint and owner-scoped `document_analysis_jobs` migration now provide a durable job record, per-chunk summaries, next-chunk checkpoints, a short processing lease, status polling, and user-triggered deletion. Each request processes at most one chunk so the client can resume with a later request. The migration is committed but has **not** been applied to the live Supabase database, and the endpoint is not yet wired into the chat attachment UI. Docling page/sheet/slide citations are not preserved, private object storage is not yet used, and the upload ceiling is unchanged.
+This change adds a reusable, bounded text chunker and coverage metadata to the Docling extraction response. A new chunk-analysis module can analyze excerpts in order, cap work per invocation, preserve completed chunk summaries, and resume when a caller supplies saved summaries. It reports the failed/next chunk and source character ranges. A new authenticated `/api/document-analysis` endpoint and owner-scoped `document_analysis_jobs` migration now provide a durable job record, per-chunk summaries, next-chunk checkpoints, a short processing lease, status polling, and user-triggered deletion. Each request processes at most one chunk so the client can resume with a later request. The chat attachment workflow now starts durable analysis for Docling-extracted documents, shows chunk progress in the pending assistant bubble, stores job IDs and included-summary checkpoints on the user message, and displays a **Continue document analysis** control when a job is paused or only partially processed. It adds completed chunk summaries to the model context; if durable analysis is unavailable, the extracted text is passed through as a compatibility fallback. The migration is committed but has **not** been applied to the live Supabase database, so durable analysis will remain unavailable until that schema is applied. Docling page/sheet/slide citations are not preserved, private object storage is not yet used, and the upload ceiling is unchanged.
 
 Next large-file milestones:
 1. Persist originals in private object storage using user-scoped upload authorization.
 2. Extract with self-hosted Docling while preserving page/sheet/slide references.
-3. Connect `/api/document-analysis` to the chat attachment workflow and add a final synthesis step across saved chunk summaries.
-4. Add per-user deletion, retention controls, and cross-user isolation tests.
+3. Add a final synthesis step across saved chunk summaries so multi-part documents produce one coherent report.
+4. Add visible job history and deletion/retention controls, plus cross-user isolation tests.
 5. Increase upload limits only after storage, extraction, timeout, and load tests pass.
 
 ## Operational constraints
