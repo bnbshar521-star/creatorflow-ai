@@ -471,10 +471,10 @@ export async function onRequestPost({ request, env }) {
             clarification_needed: parsedPlan.clarification_needed === true,
             clarification_question: String(parsedPlan.clarification_question || "").slice(0, 500)
           };
-          if (!independentAgents.used.includes("task_planner")) {
+          if (!independentAgents.results.task_planner) {
             independentAgents.results.task_planner = { agent: "task_planner", status: "completed" };
-            independentAgents.used.push("task_planner");
           }
+          if (!independentAgents.used.includes("task_planner")) independentAgents.used.push("task_planner");
         } else taskPlan.status = "unavailable";
       } catch { taskPlan.status = "unavailable"; }
     }
