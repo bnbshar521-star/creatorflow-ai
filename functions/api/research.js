@@ -279,7 +279,19 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("SearXNG could not be reached."); }
   }
 
-  const results = await verifySearchResults(candidates, query);
+  let results = await verifySearchResults(candidates, query);
+  // If the first provider's links cannot be opened or verified, try the keyless live provider once.
+  if (!results.length && provider !== "DuckDuckGo") {
+    try {
+      const fallbackCandidates = await searchDuckDuckGo(query);
+      const fallbackResults = await verifySearchResults(fallbackCandidates, query);
+      if (fallbackResults.length) {
+        candidates = fallbackCandidates;
+        results = fallbackResults;
+        provider = "DuckDuckGo";
+      }
+    } catch { providerFailures.push("DuckDuckGo fallback could not return verifiable pages."); }
+  }
   if (results.length) {
     return reply({
       provider,
