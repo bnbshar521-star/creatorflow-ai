@@ -1402,6 +1402,10 @@
   // ---------- Voice typing with a recording-style bar ----------
 
   let speechRecognition = null;
+  let mediaRecorder = null;
+  let mediaRecorderStream = null;
+  let recordedVoiceChunks = [];
+  let currentSpeechAudio = null;
   let voiceBaseText = "";
   let voiceFinalText = "";
   let voiceInterimText = "";
@@ -1420,17 +1424,100 @@
   }
 
   function finishVoiceInput() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      const label = el("voiceRecordingLabel");
+      if (label) label.textContent = settings.lang === "ar" ? "جارٍ تجهيز التسجيل..." : "Preparing recording…";
+      try { mediaRecorder.stop(); } catch (_) {}
+      return;
+    }
     if (speechRecognition) {
       try { speechRecognition.stop(); } catch (_) {}
+    }
+  }
+
+  async function startServerVoiceRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      alert(settings.lang === "ar"
+        ? "تسجيل الصوت غير مدعوم في هذا المتصفح. استخدم متصفحاً حديثاً واسمح بالوصول إلى الميكروفون."
+        : "Audio recording is not supported in this browser. Use a modern browser and allow microphone access.");
+      return;
+    }
+    try {
+      mediaRecorderStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
+      const mimeType = mimeCandidates.find((type) => MediaRecorder.isTypeSupported?.(type));
+      mediaRecorder = new MediaRecorder(mediaRecorderStream, mimeType ? { mimeType } : undefined);
+      recordedVoiceChunks = [];
+      voiceBaseText = promptInput.value.trim();
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data?.size) recordedVoiceChunks.push(event.data);
+      };
+      mediaRecorder.onerror = () => {
+        mediaRecorderStream?.getTracks().forEach((track) => track.stop());
+        mediaRecorderStream = null;
+        mediaRecorder = null;
+        setVoiceRecordingState(false);
+        alert(settings.lang === "ar" ? "حدث خطأ أثناء تسجيل الصوت." : "An error occurred while recording audio.");
+      };
+      mediaRecorder.onstop = async () => {
+        const recorder = mediaRecorder;
+        const blobType = recorder?.mimeType || recordedVoiceChunks[0]?.type || "audio/webm";
+        const audioBlob = new Blob(recordedVoiceChunks, { type: blobType });
+        recordedVoiceChunks = [];
+        mediaRecorder = null;
+        mediaRecorderStream?.getTracks().forEach((track) => track.stop());
+        mediaRecorderStream = null;
+        const label = el("voiceRecordingLabel");
+        if (label) label.textContent = settings.lang === "ar" ? "جارٍ تحويل الصوت إلى نص..." : "Transcribing audio…";
+        if (!audioBlob.size) {
+          setVoiceRecordingState(false);
+          alert(settings.lang === "ar" ? "لم يتم تسجيل صوت. حاول مجدداً." : "No audio was recorded. Please try again.");
+          return;
+        }
+        try {
+          const token = await window.creatorFlowGetAccessToken?.();
+          if (!token) throw new Error(settings.lang === "ar" ? "سجّل الدخول بحساب Google أولاً." : "Sign in with Google first.");
+          const form = new FormData();
+          form.append("audio", audioBlob, blobType.includes("ogg") ? "voice.ogg" : "voice.webm");
+          const language = settings.lang === "ar" ? "ar" : (String(navigator.language || "en").split("-")[0] || "en");
+          form.append("language", language);
+          const response = await fetch("/api/speech", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token },
+            body: form
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || "Audio transcription failed.");
+          const transcript = String(data.text || "").trim();
+          if (!transcript) throw new Error(settings.lang === "ar" ? "لم يتم التعرّف على الكلام." : "No speech was recognized.");
+          promptInput.value = [voiceBaseText, transcript].filter(Boolean).join(voiceBaseText ? " " : "");
+          autoResize();
+        } catch (error) {
+          alert(error?.message || (settings.lang === "ar" ? "تعذّر تحويل التسجيل إلى نص." : "Could not transcribe the recording."));
+        } finally {
+          setVoiceRecordingState(false);
+          promptInput.focus();
+        }
+      };
+      mediaRecorder.start(250);
+      setVoiceRecordingState(true);
+      const label = el("voiceRecordingLabel");
+      if (label) label.textContent = settings.lang === "ar" ? "جارٍ تسجيل صوتك..." : "Recording your voice…";
+    } catch (error) {
+      mediaRecorderStream?.getTracks().forEach((track) => track.stop());
+      mediaRecorderStream = null;
+      mediaRecorder = null;
+      setVoiceRecordingState(false);
+      alert(settings.lang === "ar"
+        ? "تعذّر تشغيل الميكروفون. اسمح بالوصول إليه من إعدادات المتصفح."
+        : "Could not start the microphone. Allow microphone access in your browser settings.");
     }
   }
 
   function toggleVoiceInput() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert(settings.lang === "ar"
-        ? "الإملاء الصوتي غير مدعوم في هذا المتصفح. افتح الموقع في Google Chrome المحدّث."
-        : "Voice typing is not supported in this browser. Open the site in updated Google Chrome.");
+      startServerVoiceRecording();
       return;
     }
     if (speechRecognition) {
