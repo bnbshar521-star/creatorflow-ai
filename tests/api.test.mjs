@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
+import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent, detectCollaboratingAgents } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
 import { onRequestPost as speechPost, onRequestOptions as speechOptions } from "../functions/api/speech.js";
@@ -411,4 +411,13 @@ test("Project workspace enforces file count, per-file and total size limits", ()
   assert.ok(validateWorkspaceFiles(Array.from({length:21},(_,i)=>({path:`f${i}.txt`,content:"x"}))).error);
   assert.ok(validateWorkspaceFiles([{path:"large.txt",content:"x".repeat(30001)}]).error);
   assert.ok(validateWorkspaceFiles(Array.from({length:5},(_,i)=>({path:`f${i}.txt`,content:"x".repeat(25000)}))).error);
+});
+
+
+test("central brain selects bounded companion specialists for cross-discipline requests", () => {
+  assert.deepEqual(detectCollaboratingAgents("Build a website with a complete UX design system", "website_builder"), ["design"]);
+  assert.deepEqual(detectCollaboratingAgents("Create a video storyboard with English voiceover", "video"), ["audio"]);
+  assert.deepEqual(detectCollaboratingAgents("Analyze this CSV dataset and create charts", "file_analysis"), ["data_analysis"]);
+  assert.deepEqual(detectCollaboratingAgents("Build a simple portfolio website", "website_builder"), []);
+  assert.ok(detectCollaboratingAgents("Create a video with voiceover and analyze the dataset", "video").length <= 2);
 });
