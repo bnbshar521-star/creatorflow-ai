@@ -723,6 +723,15 @@
     }
 
     col.appendChild(bubble);
+    if (message.role === "user" && Array.isArray(message.documentAnalysisJobs) && message.documentAnalysisJobs.some((job) => job.status !== "completed")) {
+      const resume = document.createElement("button");
+      resume.type = "button";
+      resume.className = "action-icon-btn";
+      resume.textContent = settings.lang === "ar" ? "متابعة تحليل المستندات" : "Continue document analysis";
+      resume.addEventListener("click", () => continueSavedDocumentAnalyses(message, resume));
+      col.appendChild(resume);
+    }
+
     if (message.role === "user" && Array.isArray(message.imageData) && message.imageData.length) {
       const gallery = document.createElement("div");
       gallery.className = "message-image-gallery";
@@ -1056,7 +1065,7 @@
           job = data.job;
           steps += 1;
         }
-        jobs.push({ id: job.id, name: document.name, status: job.status, completed_chunks: job.completed_chunks, total_chunks: job.total_chunks });
+        jobs.push({ id: job.id, name: document.name, status: job.status, completed_chunks: job.completed_chunks, total_chunks: job.total_chunks, included_chunks: (job.summaries || []).length });
         const summaryText = (job.summaries || []).map((item) => item.summary).join("\n\n");
         if (summaryText) {
           sections.push("DOCUMENT: " + document.name + "\nANALYSIS STATUS: " + (job.status === "completed" ? "complete" : "partial; saved progress is available") + "\n" + summaryText);
@@ -1073,6 +1082,55 @@
       jobs,
       fallback
     };
+  }
+
+
+  async function continueSavedDocumentAnalyses(message, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = settings.lang === "ar" ? "جارٍ استكمال التحليل..." : "Continuing analysis…";
+    try {
+      const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (sessionError || !token) throw new Error(settings.lang === "ar" ? "سجّل الدخول مجدداً." : "Please sign in again.");
+      for (const jobRef of message.documentAnalysisJobs || []) {
+        if (jobRef.status === "completed") continue;
+        let response = await fetch("/api/document-analysis?id=" + encodeURIComponent(jobRef.id), {
+          headers: { "Authorization": "Bearer " + token }
+        });
+        let data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.job) throw new Error(data.error || "Could not load the saved analysis.");
+        let job = data.job;
+        let steps = 0;
+        while (job.status !== "completed" && steps < 12) {
+          response = await fetch("/api/document-analysis", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+            body: JSON.stringify({ action: "continue", jobId: job.id })
+          });
+          data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.job) throw new Error(data.error || "Could not continue the saved analysis.");
+          job = data.job;
+          steps += 1;
+        }
+        const fresh = (job.summaries || []).slice(Number(jobRef.included_chunks || 0));
+        if (fresh.length) {
+          message.content += "\n\nCONTINUED DOCUMENT ANALYSIS: " + jobRef.name + "\n" + fresh.map((item) => item.summary).join("\n\n");
+          jobRef.included_chunks = (job.summaries || []).length;
+        }
+        jobRef.status = job.status;
+        jobRef.completed_chunks = job.completed_chunks;
+        jobRef.total_chunks = job.total_chunks;
+      }
+      const conv = getActive();
+      if (conv) saveConversations();
+      renderMessages();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      alert(error?.message || (settings.lang === "ar" ? "تعذرت متابعة التحليل." : "Could not continue the analysis."));
+    }
   }
 
   // ---------- Sending messages ----------
