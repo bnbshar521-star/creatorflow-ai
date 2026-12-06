@@ -16,6 +16,7 @@ Add these as **encrypted secrets**, not plain text variables:
 
 1. `SUPABASE_SERVICE_ROLE_KEY`: the service-role secret from the CreatorFlow Supabase project.
 2. `GITHUB_TOKEN`: a GitHub fine-grained personal access token scoped only to a dedicated repository used for generated projects, with Contents read/write permission.
+3. `PROJECTS_GITHUB_REPOSITORY`: the dedicated repository name in `owner/repository` format. It must not be `bnbshar521-star/creatorflow-ai`.
 
 Do not paste either value into GitHub, source files, browser JavaScript, chat messages, or screenshots. Never use the CreatorFlow app repository as the destination for untrusted generated customer code.
 
@@ -27,7 +28,7 @@ Repeat configuration for Preview only if preview deployments need the bridge. Sa
 2. Confirm `ai`, `search_database`, `builder_tasks`, `website_builder`, and `app_builder` are true.
 3. Confirm both secret checks are true before testing `/api/execution`.
 4. Sign in with Google before calling protected Builder and execution endpoints.
-5. Use a disposable test repository/branch first. Verify the resulting commit and deployment independently.
+5. Use a disposable dedicated repository first. The bridge creates an isolated `generated/<project-uuid>` branch from that repository's `main` branch and stores each user's files under `projects/<user-id>/`. Verify the resulting commit independently.
 
 ## Important limits
 
