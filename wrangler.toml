@@ -2,6 +2,10 @@ name = "creatorflow-ai"
 compatibility_date = "2026-12-03"
 pages_build_output_dir = "."
 
+[vars]
+OSS_ONLY = "true"
+OLLAMA_MODEL = "qwen3:8b"
+
 [[d1_databases]]
 binding = "SEARCH_DB"
 database_name = "creatorflow-search"
