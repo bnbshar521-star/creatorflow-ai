@@ -268,7 +268,7 @@ export async function onRequestPost({ request, env }) {
 
   if (!candidates.length && env.SEARXNG_BASE_URL) {
     try {
-      const base = String(env.SEARXNG_BASE_URL).replace(/\\/+$/, "");
+            const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
       const url = new URL(base + "/search");
       url.searchParams.set("format", "json"); url.searchParams.set("q", query);
       const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
