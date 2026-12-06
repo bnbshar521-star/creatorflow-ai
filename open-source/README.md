@@ -25,16 +25,16 @@ open-source/docker-compose.yml provides Ollama, Qdrant, SearXNG, Whisper and Doc
 9. For live search, set `SEARXNG_BASE_URL` to the secured HTTPS endpoint in Pages. If protected by Cloudflare Access, also set `SEARXNG_ACCESS_CLIENT_ID` and `SEARXNG_ACCESS_CLIENT_SECRET` as Pages secrets. In `OSS_ONLY=true`, paid/managed Tavily and Google API search fallbacks are skipped.
 10. Do not expose Ollama, Qdrant, SearXNG, Whisper, or Docling directly to the public internet.
 
-## Planned adapters (not yet connected)
-- Images: the ComfyUI API adapter is implemented; a self-hosted ComfyUI server, model checkpoint, and workflow configuration are still required.
-- Coding/build execution: OpenHands in a separate isolated sandbox. Never mount a production host filesystem or unrestricted Docker socket into a public customer-facing agent.
+## Integration status
+- Images: the ComfyUI API adapter is implemented; a self-hosted ComfyUI server, model checkpoint, and workflow configuration are still required before image generation is live in OSS-only mode.
+- Coding/build execution: the specialist agent pipeline is wired for self-hosted Ollama, but actual code execution still needs a separately isolated sandbox. OpenHands is a candidate, not yet integrated. Never mount a production host filesystem or unrestricted Docker socket into a public customer-facing agent.
 - Speech-to-text: self-hosted Whisper server (`hwdsl2/whisper-server`) with an authenticated OpenAI-compatible transcription endpoint; the adapter is implemented, but the server must be deployed and configured. Arabic transcription depends on a multilingual Whisper model.
 - Text-to-speech: not connected yet. Arabic voice generation remains unavailable until a self-hosted TTS engine and a voice model with a compatible license are selected and tested.
-- Long-running jobs: durable queue and worker process.
+- Long-running jobs: Durable Object task-planning/checkpoint components exist; a complete background execution queue and isolated runner remain unfinished.
 - Document extraction: self-hosted Docling Serve for PDF, DOCX, XLSX, PPTX, and other supported office formats; the upload endpoint and browser attachment flow are implemented, but the server must be deployed and configured.
 - Document retrieval: Qdrant is included in the local stack; embeddings, ingestion, and per-user access filters are still pending.
 
-These are planned integrations, not active production capabilities. Each must be implemented, configured, and tested before being advertised to customers.
+The adapters and upload flows are present in this branch, but the local services are not deployed or connected to the production Pages environment. Treat these capabilities as unavailable until each service is securely configured and passes an end-to-end test.
 
 ## Licensing and model rights
 External projects and model weights retain their own licenses and terms. Check the exact release, model card, and license before redistribution or commercial use. Open-source software does not automatically make every model checkpoint or generated asset unrestricted.
@@ -48,6 +48,10 @@ Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and C
 ## Self-hosted speech-to-text
 
 The `whisper` service exposes a loopback-only port 9000 and requires `WHISPER_API_KEY`. The Pages endpoint uses `WHISPER_BASE_URL` and forwards uploaded audio to `/v1/audio/transcriptions`. This path is preferred over managed transcription when configured. It does not enable text-to-speech; Arabic TTS remains a separate planned integration.
+
+## Self-hosted search
+
+The `searxng` service is available in the local stack. In strict `OSS_ONLY=true` mode, the research endpoint skips managed Tavily and Google API fallbacks and uses CreatorFlow's D1 index followed by self-hosted SearXNG. For a remote deployment, set `SEARXNG_BASE_URL` to an authenticated HTTPS endpoint; Cloudflare Access service-token headers are supported.
 
 ## Self-hosted document extraction
 
