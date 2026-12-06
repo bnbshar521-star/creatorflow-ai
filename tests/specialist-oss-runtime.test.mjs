@@ -35,9 +35,11 @@ test("specialist adapter sends chat to Ollama and returns normalized response", 
 });
 
 
-test("OSS-only mode blocks legacy specialist worker until verified", () => {
+test("OSS-only mode requires both endpoint and readiness before specialist routing", () => {
   assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true" }), false);
-  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OSS_SPECIALISTS_READY: "true" }), true);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OSS_SPECIALISTS_READY: "true" }), false);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com" }), false);
+  assert.equal(canUseSpecialistWorker({ OSS_ONLY: "true", OLLAMA_BASE_URL: "https://ollama.example.com", OSS_SPECIALISTS_READY: "true" }), true);
   assert.equal(canUseSpecialistWorker({}), true);
 });
 
