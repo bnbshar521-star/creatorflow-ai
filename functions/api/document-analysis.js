@@ -171,3 +171,18 @@ export async function onRequestGet({ request }) {
     return json({ job: safeJob(rows[0]) }, 200, origin);
   } catch (error) { return json({ error: "Could not read document analysis status.", detail: String(error?.message || "").slice(0, 180) }, 502, origin); }
 }
+
+export async function onRequestDelete({ request }) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin && origin !== ALLOWED_ORIGIN && !/^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin)) return json({ error: "Origin not allowed." }, 403, origin);
+  const auth = await authenticate(request);
+  if (auth.error) return json({ error: auth.error }, auth.status, origin);
+  const id = new URL(request.url).searchParams.get("id") || "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "A valid job id is required." }, 400, origin);
+  try {
+    await db(auth.token, `?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", prefer: "return=minimal" });
+    return json({ deleted: true }, 200, origin);
+  } catch (error) {
+    return json({ error: "Could not delete this document analysis job.", detail: String(error?.message || "").slice(0, 180) }, 502, origin);
+  }
+}
