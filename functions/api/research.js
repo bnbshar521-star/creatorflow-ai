@@ -150,12 +150,13 @@ async function searchOwnIndex(db, query) {
 }
 
 function metaValue(html, key) {
-    const escaped = key.replaceAll(".", "\\.");
-  const patterns = [
-    new RegExp('<meta[^>]*(?:property|name)=["\\']' + escaped + '["\\'][^>]*content=["\\']([^"\\']+)["\\']', "i"),
-    new RegExp('<meta[^>]*content=["\\']([^"\\']+)["\\'][^>]*(?:property|name)=["\\']' + escaped + '["\\']', "i")
-  ];
-  for (const re of patterns) { const m = html.match(re); if (m) return decodeHtml(m[1]); }
+  const wanted = key.toLowerCase();
+  const tags = String(html || "").match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    const name = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1];
+    const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i)?.[1];
+    if (name && content !== undefined && name.toLowerCase() === wanted) return decodeHtml(content);
+  }
   return "";
 }
 function articleDate(html) {
