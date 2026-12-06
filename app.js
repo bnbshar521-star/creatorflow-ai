@@ -410,6 +410,7 @@
   const attachmentList = el("attachmentList");
   const webSearchToggle = el("webSearchToggle");
   const MAX_FILE_BYTES = 1024 * 1024;
+  const MAX_DOCUMENT_FILE_BYTES = 10 * 1024 * 1024;
 
   // ---------- i18n ----------
 
@@ -936,25 +937,47 @@
 
   async function addSelectedFiles(fileList) {
     const files = Array.from(fileList || []);
+    const textExtensions = ["txt", "md", "csv", "json"];
+    const documentExtensions = ["pdf", "docx", "xlsx", "pptx", "rtf", "odt", "ods"];
     for (const file of files) {
       const ext = file.name.split(".").pop().toLowerCase();
-      if (!["txt", "md", "csv", "json"].includes(ext)) {
-        alert(t("fileType"));
+      const isText = textExtensions.includes(ext);
+      const isDocument = documentExtensions.includes(ext);
+      if (!isText && !isDocument) {
+        alert(settings.lang === "ar" ? "الملفات المدعومة: TXT وMD وCSV وJSON وPDF وDOCX وXLSX وPPTX وRTF وODT وODS." : "Supported files: TXT, MD, CSV, JSON, PDF, DOCX, XLSX, PPTX, RTF, ODT and ODS.");
         continue;
       }
-      if (file.size > MAX_FILE_BYTES) {
-        alert(t("fileTooLarge"));
+      if (file.size > (isDocument ? MAX_DOCUMENT_FILE_BYTES : MAX_FILE_BYTES)) {
+        alert(isDocument
+          ? (settings.lang === "ar" ? "يجب ألا يتجاوز حجم المستند 10 ميغابايت." : "Documents must be 10 MB or smaller.")
+          : t("fileTooLarge"));
         continue;
+      }
+      if (pendingFiles.length >= 5) {
+        alert(settings.lang === "ar" ? "يمكن إرفاق 5 ملفات كحد أقصى." : "You can attach up to 5 files.");
+        break;
       }
       try {
-        const content = await file.text();
-        if (pendingFiles.length >= 5) {
-          alert(settings.lang === "ar" ? "يمكن إرفاق 5 ملفات كحد أقصى." : "You can attach up to 5 files.");
-          break;
+        let content;
+        if (isDocument) {
+          const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+          if (sessionError || !sessionData?.session?.access_token) throw new Error(settings.lang === "ar" ? "انتهت الجلسة. سجّل الدخول مجدداً." : "Your session expired. Sign in again.");
+          const upload = new FormData();
+          upload.set("file", file, file.name);
+          const response = await fetch("/api/extract-file", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + sessionData.session.access_token },
+            body: upload
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || typeof result.text !== "string") throw new Error(result.detail || result.error || (settings.lang === "ar" ? "تعذّر استخراج محتوى المستند." : "Could not extract document content."));
+          content = result.text;
+        } else {
+          content = await file.text();
         }
         pendingFiles.push({ name: file.name, content });
-      } catch {
-        alert(t("fileReadError"));
+      } catch (error) {
+        alert(error?.message || t("fileReadError"));
       }
     }
     renderAttachments();
