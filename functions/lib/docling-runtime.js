@@ -1,4 +1,5 @@
 import { normalizeServiceBaseUrl } from "./open-source-runtime.js";
+import { chunkDocumentText, summarizeChunkCoverage } from "./document-chunks.js";
 
 const MAX_RESULT_CHARS = 100_000;
 
@@ -22,5 +23,13 @@ export async function convertDocumentWithDocling(env, file) {
   if (data?.status && !["success", "partial_success"].includes(data.status)) throw new Error("Docling could not extract readable content from this document.");
   const text = String(data?.document?.md_content || data?.document?.text_content || "").trim();
   if (!text) throw new Error("Docling returned no extracted text.");
-  return { text: text.slice(0, MAX_RESULT_CHARS), status: data.status || "success", processingTime: data.processing_time ?? null };
+  const boundedText = text.slice(0, MAX_RESULT_CHARS);
+  const chunks = chunkDocumentText(boundedText);
+  return {
+    text: boundedText,
+    chunks: chunks.map(({ index, start, end, characters }) => ({ index, start, end, characters })),
+    coverage: summarizeChunkCoverage(chunks, boundedText),
+    status: data.status || "success",
+    processingTime: data.processing_time ?? null
+  };
 }
