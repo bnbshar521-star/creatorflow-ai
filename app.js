@@ -758,14 +758,14 @@
           .replace(/\s+/g, " ").trim();
         if (!plainText) return;
         const utterance = new SpeechSynthesisUtterance(plainText);
-        const isArabic = /[\\u0600-\\u06FF]/.test(plainText);
+        const isArabic = /[\u0600-\u06FF]/.test(plainText);
         const voices = window.speechSynthesis.getVoices();
         const languageVoices = voices.filter((voice) => String(voice.lang || "").toLowerCase().startsWith(isArabic ? "ar" : "en"));
         const preferredVoice = languageVoices.find((voice) => /male|masculine|natural|neural/i.test(voice.name)) || languageVoices[0];
         if (preferredVoice) utterance.voice = preferredVoice;
         utterance.lang = isArabic ? "ar" : "en-US";
         utterance.rate = 0.88;
-        utterance.pitch = 0.68;
+        utterance.pitch = 0.92;
         utterance.volume = 1;
         button.classList.add("is-speaking");
         utterance.onend = utterance.onerror = () => button.classList.remove("is-speaking");
