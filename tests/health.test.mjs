@@ -7,7 +7,8 @@ test("health reports configured bindings without exposing secret values", async 
   const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
   const response = await onRequestGet({ request, env: {
     AI: {}, SEARCH_DB: {}, BUILD_TASKS: {}, WEBSITE_BUILDER: {}, APP_BUILDER: {},
-    SUPABASE_SERVICE_ROLE_KEY: secret, GITHUB_TOKEN: secret
+    SUPABASE_SERVICE_ROLE_KEY: secret, GITHUB_TOKEN: secret,
+    PROJECTS_GITHUB_REPOSITORY: "example/creatorflow-projects"
   }});
   const body = await response.json();
   assert.equal(response.status, 200);
