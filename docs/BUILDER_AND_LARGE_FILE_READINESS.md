@@ -26,12 +26,12 @@ Current limits remain intentionally unchanged:
 - Up to five attachments in one chat message.
 - Self-hosted Docling is required; `DOCLING_BASE_URL` must be configured and reachable.
 
-This change adds a reusable, bounded text chunker and coverage metadata to the Docling extraction response. The chat attachment path retains the extracted text, while chunk metadata is available for a future job runner. This is groundwork only; it does **not** yet run separate model analysis for every chunk, persist job checkpoints, preserve page-level citations from Docling, or increase the upload ceiling.
+This change adds a reusable, bounded text chunker and coverage metadata to the Docling extraction response. A new chunk-analysis module can analyze excerpts in order, cap work per invocation, preserve completed chunk summaries, and resume when a caller supplies saved summaries. It reports the failed/next chunk and source character ranges. This is still a library capability only: no endpoint or durable database currently stores checkpoints, the chat attachment path does not yet invoke it, Docling page/sheet/slide citations are not preserved, and the upload ceiling is unchanged.
 
 Next large-file milestones:
 1. Persist originals in private object storage using user-scoped upload authorization.
 2. Extract with self-hosted Docling while preserving page/sheet/slide references.
-3. Run resumable chunk-analysis jobs and synthesize their results.
+3. Wire the chunk-analysis library into a durable job runner, persist checkpoints/results, and synthesize completed chunk summaries.
 4. Add per-user deletion, retention controls, and cross-user isolation tests.
 5. Increase upload limits only after storage, extraction, timeout, and load tests pass.
 
