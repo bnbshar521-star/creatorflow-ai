@@ -21,9 +21,12 @@ function verifiedArticle(title) {
   const published = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const paragraph = "This independently published article explains the topic with supporting context, factual details, and a clear description of the reported development. ";
   const article = paragraph.repeat(8);
-  return new Response(`<!doctype html><html><head><meta property="og:title" content="${title}"><meta property="article:published_time" content="${published}"></head><body><main><article>${article}</article></main></body></html>`, {
+  const response = new Response(`<!doctype html><html><head><meta property="og:title" content="${title}"><meta property="article:published_time" content="${published}"></head><body><main><article>${article}</article></main></body></html>`, {
     headers: { "Content-Type": "text/html; charset=utf-8" }
   });
+  // Fetch responses in production expose their final URL; model that in this unit-test fixture.
+  Object.defineProperty(response, "url", { value: "https://example.com/article" });
+  return response;
 }
 
 test("chat API rejects requests without a signed-in session", async () => {
