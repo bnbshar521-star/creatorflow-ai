@@ -14,21 +14,21 @@ This stack runs the open-weight Qwen 3 8B model on a computer you control. It do
 
 1. Install Docker Engine or Docker Desktop on a computer with enough memory for Qwen 3 8B (plan for roughly 8–12 GB of available RAM; a capable GPU improves speed).
 2. In this folder, create .env with a long random token:
-   \`\`\`env
+   ```env
    OLLAMA_GATEWAY_TOKEN=replace-with-a-random-secret-at-least-32-characters
-   \`\`\`
+   ```
 3. Start the services:
-   \`\`\`bash
+   ```bash
    docker compose -f compose.yaml up -d
-   \`\`\`
+   ```
 4. Wait for the first model download to finish:
-   \`\`\`bash
+   ```bash
    docker logs -f creatorflow-model-init
-   \`\`\`
+   ```
 5. Check the local gateway:
-   \`\`\`bash
+   ```bash
    curl -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8787/health
-   \`\`\`
+   ```
 
 The gateway binds only to localhost. To connect Cloudflare Pages, expose only port 8787 through a Cloudflare Tunnel hostname, and keep the bearer token enabled. Do not publish port 11434. Configure these Pages environment variables after the tunnel is running:
 
@@ -41,9 +41,9 @@ Use the same variables in the environment that serves the production site only a
 
 ## Stop
 
-\`\`\`bash
+```bash
 docker compose -f compose.yaml down
-\`\`\`
+```
 
 Model data remains in the Docker volume. To remove the downloaded model as well, use docker compose -f compose.yaml down -v.
 
