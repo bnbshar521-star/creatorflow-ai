@@ -205,7 +205,11 @@ async function callTaskRpc(env, functionName, args) {
 }
 
 export function canUseSpecialistWorker(env = {}) {
-  return env.OSS_ONLY !== "true" || env.OSS_SPECIALISTS_READY === "true";
+  // In strict OSS mode, require both a configured self-hosted model endpoint
+  // and an explicit operational readiness flag. A model name alone is not
+  // proof that an inference server is reachable.
+  return env.OSS_ONLY !== "true" ||
+    (Boolean(env.OLLAMA_BASE_URL) && env.OSS_SPECIALISTS_READY === "true");
 }
 
 async function invokeIndependentAgent(env, namespace, actorName, payload, timeoutMs = 12000) {
