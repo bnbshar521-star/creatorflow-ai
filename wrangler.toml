@@ -118,7 +118,7 @@ name = "BUILD_TASKS"
 class_name = "BuilderTaskAgent"
 script_name = "creatorflow-agent-orchestrator"
 
-# Preview-only inference fallback; production keeps OSS_ONLY=true.
+# Preview deployments also refuse managed inference; local Qwen runs in the visitor's browser.
 [env.preview.vars]
-OSS_ONLY = "false"
+OSS_ONLY = "true"
 OLLAMA_MODEL = "qwen3:8b"
