@@ -673,7 +673,7 @@
     bubble.innerHTML = formatContent(message.content);
     enhanceGeneratedImages(bubble);
     if (message.role === "assistant" && window.CreatorFlowVideoRenderer) {
-      window.CreatorFlowVideoRenderer.attach(col, message.content, settings.lang === "ar" ? "ar" : "en");
+      window.CreatorFlowVideoRenderer.attach(col, message.content, settings.lang === "ar" ? "ar" : "en", message.videoPlan || null);
     }
 
     col.appendChild(bubble);
@@ -1009,6 +1009,7 @@
         updateStreamingBubble(conv, pendingMsg);
       });
       pendingMsg.content = reply;
+      pendingMsg.videoPlan = callModel.lastVideoPlan || null;
       pendingMsg.pending = false;
     } catch (err) {
       pendingMsg.content = t("errorPrefix") + (err && err.message ? err.message : String(err));
@@ -1038,6 +1039,7 @@
         target.content = partial;
         updateStreamingBubble(conv, target);
       });
+      target.videoPlan = callModel.lastVideoPlan || null;
     } catch (err) {
       target.content = t("errorPrefix") + (err && err.message ? err.message : String(err));
       target.error = true;
@@ -1252,6 +1254,7 @@
   }
 
   async function callModel(history, researchContext = "", onChunk = null) {
+    callModel.lastVideoPlan = null;
     const endpoint = DEFAULT_ENDPOINT;
     abortController = new AbortController();
     const body = {
@@ -1385,6 +1388,7 @@
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error(data.error || "Unexpected response from CreatorFlow server.");
       }
+      callModel.lastVideoPlan = data.video_plan && Array.isArray(data.video_plan.scenes) ? data.video_plan : null;
       const finalReply = await dispatchImageAction(data.reply.trim(), sessionData.session.access_token, onChunk);
       if (onChunk) onChunk(finalReply);
       return finalReply;
