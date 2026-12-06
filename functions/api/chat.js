@@ -98,10 +98,6 @@ export function detectAgent(text) {
   const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(value);
   if (buildIntent && commerceIntent && !commerceStrategyIntent) return "app_builder";
   if (commerceIntent && commerceStrategyIntent) return "ecommerce";
-  // A video deliverable remains the primary task when it also requests
-  // narration; the Audio agent is then dispatched as a collaborator.
-  if (/(?:video|storyboard|shot list|فيديو|ستوري بورد|لوحة مشاهد)/i.test(value) &&
-      /(?:voiceover|narration|audio|تعليق صوتي|سرد صوتي|صوت)/i.test(value)) return "video";
   const rules = [
     ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
     ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
