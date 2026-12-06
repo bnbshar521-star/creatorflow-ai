@@ -396,7 +396,7 @@ test("Builder chooses the dedicated app or website specialist", () => {
   assert.equal(detectBuilderKind("Create a simple landing page for my shop"), "website_builder");
 });
 
-test("Builder file validation rejects unsafe and oversized paths", () => {
+test("Builder file validation rejects unsafe paths but accepts normal backend and migration paths", () => {
   const result = validateBuilderFiles([
     { path: "index.html", content: "<main>ok</main>" },
     { path: "../private.txt", content: "bad" },
@@ -404,11 +404,18 @@ test("Builder file validation rejects unsafe and oversized paths", () => {
     { path: ".env.local", content: "SECRET=x" },
     { path: "src\\\\bad.js", content: "bad" },
     { path: "index.html", content: "duplicate" },
-    { path: "src/app.js", content: "console.log('ok')" }
+    { path: "src/app.js", content: "console.log('ok')" },
+    { path: "functions/api/tasks.js", content: "export const tasks = [];" },
+    { path: "supabase/migrations/0001_tasks.sql", content: "create table tasks (id text);" },
+    { path: "config/secrets.json", content: "{ \"secret\": true }" }
   ]);
-  assert.deepEqual(result.files.map((file) => file.path), ["index.html", "src/app.js"]);
-  assert.equal(result.rejected, 5);
-  assert.equal(result.totalCharacters, 32);
+  assert.deepEqual(result.files.map((file) => file.path), [
+    "index.html", "src/app.js", "functions/api/tasks.js", "supabase/migrations/0001_tasks.sql"
+  ]);
+  assert.equal(result.rejected, 6);
+  assert.equal(result.totalCharacters, result.files.reduce((sum, file) => sum + file.content.length, 0));
+  const controlCharacterPath = validateBuilderFiles([{ path: "bad\\u0001name.txt", content: "bad" }]);
+  assert.equal(controlCharacterPath.files.length, 0);
 });
 
 test("Builder file validation rejects files beyond per-file and total output limits", () => {
