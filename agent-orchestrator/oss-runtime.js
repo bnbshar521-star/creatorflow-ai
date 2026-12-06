@@ -6,7 +6,7 @@ export function normalizeOllamaUrl(value) {
   const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) throw new Error("Ollama endpoint must use HTTPS (HTTP is allowed only for localhost development).");
   if (url.username || url.password || url.search || url.hash) throw new Error("Ollama endpoint URL must not contain credentials, query parameters, or fragments.");
-  return url.toString().replace(/\\/+$/, "");
+  return url.toString().replace(/\/+$/, "");
 }
 
 export async function runAgentTextModel(env, options) {
