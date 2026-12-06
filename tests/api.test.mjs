@@ -111,7 +111,7 @@ test("Speech API generates MP3 audio for supported English text", async () => {
     const response = await speechPost({ request: request("/api/speech", {
       headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
       body: JSON.stringify({ action: "synthesize", text: "Hello from CreatorFlow" })
-    }), env: { AI: { run: async (model) => {
+    }), env: { SPEECH_AI_ENABLED: "true", AI: { run: async (model) => {
       calledModel = model;
       return new Uint8Array([73, 68, 51, 4]);
     } } } });
@@ -137,7 +137,7 @@ test("Speech API does not misroute Arabic text to an English voice model", async
     const response = await speechPost({ request: request("/api/speech", {
       headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
       body: JSON.stringify({ action: "synthesize", text: "مرحبا" })
-    }), env: { AI: { run: async () => { modelCalled = true; return new Uint8Array([1]); } } } });
+    }), env: { SPEECH_AI_ENABLED: "true", AI: { run: async () => { modelCalled = true; return new Uint8Array([1]); } } } });
     const data = await response.json();
     assert.equal(response.status, 422);
     assert.equal(data.code, "ARABIC_TTS_NOT_AVAILABLE");
