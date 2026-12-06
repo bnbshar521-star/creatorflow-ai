@@ -1366,6 +1366,7 @@
 
     const latestUserText = [...history].reverse().find((item) => item.role === "user")?.content || "";
     const buildKind = detectTaskAgent(history);
+    const explicitBuildRequest = /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم|بدي|اريد|أريد|i want).{0,120}(?:website|web site|site|landing page|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)|(?:website|web site|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|تطبيق|برنامج|منصة|متجر إلكتروني|متجر الكتروني|متجر).{0,120}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(latestUserText);
     if (settings.model === LOCAL_MODEL_ID) {
       if (explicitBuildRequest) {
         throw new Error(settings.lang === "ar"
@@ -1395,7 +1396,6 @@
         onChunk
       });
     }
-    const explicitBuildRequest = /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم|بدي|اريد|أريد|i want).{0,120}(?:website|web site|site|landing page|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)|(?:website|web site|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|تطبيق|برنامج|منصة|متجر إلكتروني|متجر الكتروني|متجر).{0,120}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(latestUserText);
     if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
       if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
       const projectBrief = latestUserText.slice(0, 12000);
