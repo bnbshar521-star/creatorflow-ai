@@ -64,16 +64,17 @@ export function validateBuilderFiles(rawFiles) {
 
 
 export function inspectBuilderOutput(files, builderKind = "website_builder") {
-  const list = Array.isArray(files) ? files : [];
-  const paths = list.map(file => String(file?.path || "").toLowerCase());
-  const hasHtmlEntry = paths.some(path => /(^|\\/)index\\.html$/.test(path)) ||
-    paths.some(path => /(^|\\/)(app|home|main)\\.html$/.test(path));
+  const paths = (Array.isArray(files) ? files : []).map(file => String(file?.path || "").toLowerCase());
+  const hasHtmlEntry = paths.some(path => path === "index.html" || path.endsWith("/index.html") ||
+    path === "app.html" || path.endsWith("/app.html") || path === "home.html" || path.endsWith("/home.html"));
   const hasPackageManifest = paths.includes("package.json");
-  const hasSourceEntry = paths.some(path => /(^|\\/)(main|app|index)\\.(js|ts|jsx|tsx)$/.test(path));
-  const hasTestArtifact = paths.some(path => /(^|\\/)(__tests__|tests?)\\//.test(path) || /\\.(test|spec)\\.[cm]?[jt]sx?$/.test(path));
-  const entrypointPresent = builderKind === "website_builder"
-    ? hasHtmlEntry || (hasPackageManifest && hasSourceEntry)
-    : hasHtmlEntry || (hasPackageManifest && hasSourceEntry);
+  const hasSourceEntry = paths.some(path => {
+    const base = path.split("/").pop();
+    return /^(main|app|index)\.(js|ts|jsx|tsx)$/.test(base);
+  });
+  const hasTestArtifact = paths.some(path => path.startsWith("tests/") || path.includes("/tests/") ||
+    path.startsWith("__tests__/") || path.includes("/__tests__/") || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path));
+  const entrypointPresent = hasHtmlEntry || (hasPackageManifest && hasSourceEntry);
   const warnings = [];
   if (!entrypointPresent) warnings.push("No recognizable runnable entry point was found.");
   if (!hasTestArtifact) warnings.push("No test files were included; execution tests are still required.");
@@ -85,7 +86,8 @@ export function inspectBuilderOutput(files, builderKind = "website_builder") {
     warnings
   };
 }
-\nasync function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
+
+async function callAgent(namespace, actorName, payload, timeoutMs = 45000) {
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
     throw new Error("Builder agent binding is not configured.");
   }
