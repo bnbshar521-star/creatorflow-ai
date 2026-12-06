@@ -14,7 +14,7 @@ function cors(origin = "") {
   return {
     "Access-Control-Allow-Origin": allowed ? origin : ALLOWED_ORIGIN,
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
