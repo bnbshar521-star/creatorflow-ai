@@ -459,18 +459,81 @@ export class AudioSpeechAgent extends DurableObject {
   }
 }
 
+function validateVideoPlan(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { valid: false, reason: "The video agent did not return a structured plan." };
+  }
+  const scenes = Array.isArray(value.scenes) ? value.scenes : [];
+  if (scenes.length < 1 || scenes.length > 24) {
+    return { valid: false, reason: "A video plan must contain between 1 and 24 scenes." };
+  }
+  const normalized = [];
+  let totalSeconds = 0;
+  for (let index = 0; index < scenes.length; index += 1) {
+    const scene = scenes[index];
+    const duration = Number(scene?.duration_seconds);
+    if (!scene || typeof scene !== "object" || !Number.isFinite(duration) || duration <= 0 || duration > 180) {
+      return { valid: false, reason: `Scene ${index + 1} has an invalid duration.` };
+    }
+    totalSeconds += duration;
+    normalized.push({
+      id: String(scene.id || `scene-${index + 1}`).slice(0, 48),
+      duration_seconds: Math.round(duration * 100) / 100,
+      visuals: String(scene.visuals || "").slice(0, 1200),
+      camera: String(scene.camera || "").slice(0, 400),
+      action: String(scene.action || "").slice(0, 800),
+      dialogue_or_voiceover: String(scene.dialogue_or_voiceover || "").slice(0, 1200),
+      on_screen_text: String(scene.on_screen_text || "").slice(0, 500),
+      transition: String(scene.transition || "").slice(0, 240)
+    });
+  }
+  if (totalSeconds > 900) {
+    return { valid: false, reason: "The planned video exceeds the 15-minute planning limit." };
+  }
+  const reportedDuration = Number(value.duration_seconds);
+  return {
+    valid: true,
+    plan: {
+      ...value,
+      duration_seconds: Math.round(totalSeconds * 100) / 100,
+      reported_duration_seconds: Number.isFinite(reportedDuration) ? reportedDuration : null,
+      scenes: normalized,
+      runtime_status: "storyboard_ready_rendering_not_connected",
+      limitations: Array.isArray(value.limitations) ? value.limitations.slice(0, 12) : [],
+      next_action: "Connect an approved rendering runtime to export a playable video file."
+    }
+  };
+}
+
 export class VideoAgent extends DurableObject {
-  fetch(request) {
-    return runAgent(this.ctx, this.env, request, {
+  async fetch(request) {
+    const response = await runAgent(this.ctx, this.env, request, {
       name: "video_agent",
-      maxTokens: 2600,
+      maxTokens: 3200,
       systemPrompt: [
-        "You are CreatorFlow AI's Video Production Agent. Create production-ready video concepts, shot lists, storyboards in text, scene timing, transitions, captions, sound design notes, and asset requirements.",
-        "Support cinematic, animation, cartoon, educational, and child-friendly concepts while keeping all depictions age-appropriate. Do not imitate a real person's identity or create deceptive identity swaps.",
-        "This agent plans video production only. Never claim a video file was rendered, edited, or exported unless a connected video runtime returns a verified result.",
-        "Return ONLY valid JSON keys: video_goal, format, duration_seconds, visual_style, scenes (id, duration_seconds, visuals, camera, action, dialogue_or_voiceover, on_screen_text, transition), audio_plan, asset_requirements, continuity_rules, editing_notes, accessibility, runtime_status, limitations, next_action."
+        "You are CreatorFlow AI's Video Production Agent. Produce a coherent, production-ready storyboard with 1 to 24 scenes.",
+        "For each scene provide a positive duration_seconds no greater than 180, visuals, camera, action, dialogue_or_voiceover, on_screen_text, and transition.",
+        "Keep the sum of scene durations at or below 900 seconds. The total duration_seconds field is advisory; the server recalculates it from scene durations.",
+        "Include video_goal, format, visual_style, audio_plan, asset_requirements, continuity_rules, editing_notes, accessibility, runtime_status, limitations, and next_action.",
+        "Support cinematic, animation, cartoon, educational, and child-friendly concepts with age-appropriate depictions. Do not imitate a real person's identity or create deceptive identity swaps.",
+        "This agent creates a storyboard only. Never claim a video file was rendered, edited, or exported. Set runtime_status to storyboard_only and clearly state that rendering is not connected.",
+        "Return ONLY one valid JSON object. Use concise strings and arrays. Do not omit scene timing."
       ].join(" ")
     });
+    if (!response.ok) return response;
+    let data;
+    try { data = await response.clone().json(); }
+    catch { return Response.json({ error: "Video agent returned invalid JSON.", runtime_status: "storyboard_failed" }, { status: 502 }); }
+    if (data.status !== "completed" || !data.result || data.result.parse_error) return response;
+    const checked = validateVideoPlan(data.result);
+    if (!checked.valid) {
+      return Response.json({
+        error: "Video storyboard failed validation.",
+        detail: checked.reason,
+        runtime_status: "storyboard_failed"
+      }, { status: 502 });
+    }
+    return Response.json({ ...data, result: checked.plan });
   }
 }
 
