@@ -4,6 +4,10 @@ compatibility_date = "2026-12-04"
 workers_dev = false
 preview_urls = false
 
+[vars]
+OSS_ONLY = "true"
+OLLAMA_MODEL = "qwen3:8b"
+
 [ai]
 binding = "AI"
 
