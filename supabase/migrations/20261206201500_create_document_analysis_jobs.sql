@@ -33,9 +33,13 @@ create policy "Users can create their own document analysis jobs"
   on public.document_analysis_jobs for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
+create policy "Users can delete their own document analysis jobs"
+  on public.document_analysis_jobs for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
 create policy "Users can update their own document analysis jobs"
   on public.document_analysis_jobs for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-grant select, insert, update on public.document_analysis_jobs to authenticated;
+grant select, insert, update, delete on public.document_analysis_jobs to authenticated;
