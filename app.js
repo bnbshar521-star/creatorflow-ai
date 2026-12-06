@@ -1019,6 +1019,62 @@
     el("imageInput").value = "";
   }
 
+
+  // ---------- Durable document analysis ----------
+  async function analyzeAttachedDocuments(files, onProgress = null) {
+    const documents = (files || []).filter((file) => Array.isArray(file.chunks) && file.chunks.length);
+    if (!documents.length) return { context: "", jobs: [], fallback: [] };
+    const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (sessionError || !token) throw new Error(settings.lang === "ar" ? "انتهت الجلسة أثناء تحليل المستندات. سجّل الدخول مجدداً." : "Your session expired while analyzing documents. Sign in again.");
+    const jobs = [];
+    const sections = [];
+    const fallback = [];
+    for (const document of documents) {
+      try {
+        if (onProgress) onProgress(settings.lang === "ar" ? "جارٍ تحليل المستند وحفظ نقاط التقدم: " + document.name : "Analyzing and checkpointing: " + document.name);
+        let response = await fetch("/api/document-analysis", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+          body: JSON.stringify({ action: "start", name: document.name, text: document.content })
+        });
+        let data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.job) throw new Error(data.error || "Document analysis is not available yet.");
+        let job = data.job;
+        let steps = 1;
+        while (data.next_action === "continue" && steps < 12) {
+          if (onProgress) onProgress(settings.lang === "ar"
+            ? "تحليل " + document.name + " — الجزء " + (job.completed_chunks + 1) + " من " + job.total_chunks
+            : "Analyzing " + document.name + " — chunk " + (job.completed_chunks + 1) + " of " + job.total_chunks);
+          response = await fetch("/api/document-analysis", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+            body: JSON.stringify({ action: "continue", jobId: job.id })
+          });
+          data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.job) throw new Error(data.error || "Could not continue document analysis.");
+          job = data.job;
+          steps += 1;
+        }
+        jobs.push({ id: job.id, name: document.name, status: job.status, completed_chunks: job.completed_chunks, total_chunks: job.total_chunks });
+        const summaryText = (job.summaries || []).map((item) => item.summary).join("\n\n");
+        if (summaryText) {
+          sections.push("DOCUMENT: " + document.name + "\nANALYSIS STATUS: " + (job.status === "completed" ? "complete" : "partial; saved progress is available") + "\n" + summaryText);
+        } else {
+          throw new Error(job.error_message || "The analysis returned no summary.");
+        }
+      } catch (error) {
+        fallback.push(document.name);
+        sections.push("DOCUMENT EXTRACT (fallback; not analyzed): " + document.name + "\n" + document.content);
+      }
+    }
+    return {
+      context: sections.join("\n\n---\n\n"),
+      jobs,
+      fallback
+    };
+  }
+
   // ---------- Sending messages ----------
 
   async function handleSend(e) {
@@ -1029,11 +1085,13 @@
       alert(settings.lang === "ar" ? "اكتب عبارة البحث أولاً؛ لن نرسل محتوى الملفات المرفقة إلى محرك البحث." : "Enter a search query first. Attached file contents will not be sent to the search provider.");
       return;
     }
-    const fileContext = pendingFiles.map((file) =>
-      `\n\n--- ${t("fileContextLabel")}: ${file.name} ---\n${file.content}\n--- End of ${file.name} ---`
-    ).join("");
-    const imageNote = pendingImages.length ? (settings.lang === "ar" ? "صور مرفقة: " : "Attached images: ") + pendingImages.map((image) => image.name).join(", ") : "";
-    const text = [promptText, fileContext, imageNote, pendingFiles.length ? t("fileUntrusted") : ""].filter(Boolean).join("\n\n");
+    const attachedFiles = pendingFiles.map((file) => ({ ...file }));
+    const attachedImages = pendingImages.map((image) => ({ ...image }));
+    const fileNote = attachedFiles.length
+      ? (settings.lang === "ar" ? "المستندات المرفقة: " : "Attached documents: ") + attachedFiles.map((file) => file.name).join(", ")
+      : "";
+    const imageNote = attachedImages.length ? (settings.lang === "ar" ? "صور مرفقة: " : "Attached images: ") + attachedImages.map((image) => image.name).join(", ") : "";
+    const text = [promptText, fileNote, imageNote, attachedFiles.length ? t("fileUntrusted") : ""].filter(Boolean).join("\n\n");
 
     let conv = getActive();
     if (!conv) {
@@ -1046,7 +1104,7 @@
       conv.title = text.slice(0, 48);
     }
 
-    const userMessage = { role: "user", content: text, imageData: pendingImages.map((image) => ({ name: image.name, dataUrl: image.dataUrl })), imageNames: pendingImages.map((image) => image.name) };
+    const userMessage = { role: "user", content: text, imageData: attachedImages.map((image) => ({ name: image.name, dataUrl: image.dataUrl })), imageNames: attachedImages.map((image) => image.name) };
     conv.messages.push(userMessage);
     promptInput.value = "";
     pendingFiles = [];
@@ -1065,6 +1123,24 @@
 
     setSending(true);
     try {
+      if (attachedFiles.some((file) => Array.isArray(file.chunks) && file.chunks.length)) {
+        const analysis = await analyzeAttachedDocuments(attachedFiles, (status) => {
+          pendingMsg.content = status;
+          updateStreamingBubble(conv, pendingMsg);
+        });
+        userMessage.documentAnalysisJobs = analysis.jobs;
+        if (analysis.context) userMessage.content += "\n\n" + analysis.context;
+        if (analysis.fallback.length) {
+          userMessage.content += "\n\n" + (settings.lang === "ar"
+            ? "ملاحظة: تعذّر تشغيل التحليل المحفوظ لبعض الملفات، لذلك أُرسل نصها المستخرج مباشرة."
+            : "Note: durable analysis was unavailable for some files, so their extracted text was passed through directly.");
+        }
+        saveConversations();
+        renderMessages();
+      } else if (attachedFiles.length) {
+        const plainText = attachedFiles.map((file) => "\n\n--- " + t("fileContextLabel") + ": " + file.name + " ---\n" + file.content + "\n--- End of " + file.name + " ---").join("");
+        userMessage.content += "\n\n" + plainText;
+      }
       let researchContext = "";
       if (webSearchToggle?.checked && settings.model !== LOCAL_MODEL_ID) {
         try {
