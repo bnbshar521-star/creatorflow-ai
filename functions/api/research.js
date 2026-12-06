@@ -182,22 +182,54 @@ function articleText(html) {
 function isCurrentNewsQuery(query) {
   return /\b(latest|today|current|recent|breaking|news|this week|yesterday|2026)\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|هذا الأسبوع|الأسبوع الحالي/i.test(query);
 }
+function safeResearchUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // Reject IP literals and non-public hostnames before making outbound requests.
+  if (!hostname || hostname.includes(":") || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
+      hostname === "localhost" || hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") || hostname.endsWith(".internal") ||
+      hostname.endsWith(".test") || hostname.endsWith(".invalid") ||
+      hostname === "metadata.google.internal") return null;
+  return url;
+}
+
+async function fetchVerifiedResearchPage(rawUrl) {
+  let url = safeResearchUrl(rawUrl);
+  if (!url) return null;
+  for (let redirects = 0; redirects <= 4; redirects += 1) {
+    const response = await fetch(url.href, {
+      redirect: "manual",
+      headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
+      signal: AbortSignal.timeout(9000)
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || redirects === 4) return null;
+      let next;
+      try { next = new URL(location, url); } catch { return null; }
+      url = safeResearchUrl(next.href);
+      if (!url) return null;
+      continue;
+    }
+    if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) return null;
+    const finalUrl = safeResearchUrl(response.url || url.href);
+    if (!finalUrl) return null;
+    return { response, finalUrl };
+  }
+  return null;
+}
+
 async function verifySearchResults(items, query) {
   const currentNews = isCurrentNewsQuery(query);
   const now = Date.now();
   const checked = await Promise.all((items || []).slice(0, 5).map(async (item) => {
     try {
-      const parsed = new URL(item.url);
-      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password ||
-          /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0)/i.test(parsed.hostname)) return null;
-      const response = await fetch(parsed.href, {
-        redirect: "follow",
-        headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
-        signal: AbortSignal.timeout(9000)
-      });
-      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) return null;
-      const finalUrl = new URL(response.url);
-      if (!["http:", "https:"].includes(finalUrl.protocol)) return null;
+      const fetched = await fetchVerifiedResearchPage(item.url);
+      if (!fetched) return null;
+      const { response, finalUrl } = fetched;
       const html = (await response.text()).slice(0, 1200000);
       const content = articleText(html);
       if (content.length < 280) return null;
