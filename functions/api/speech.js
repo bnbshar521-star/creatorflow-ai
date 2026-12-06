@@ -2,6 +2,7 @@ const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+import { runSelfHostedWhisper } from "../lib/whisper-runtime.js";
 
 function cors(origin = "") {
   const allowed = origin === ALLOWED_ORIGIN ||
@@ -64,13 +65,13 @@ export async function onRequestPost({ request, env }) {
   if (!allowedOrigin(origin)) return json({ error: "Origin not allowed." }, 403, origin);
   const auth = await verifyGoogleUser(request);
   if (auth.error) return json({ error: auth.error, code: "AUTH_REQUIRED" }, auth.status, origin);
-  if (env.SPEECH_AI_ENABLED !== "true") {
+  if ((env.OSS_ONLY === "true" && !env.WHISPER_BASE_URL) || (!env.WHISPER_BASE_URL && env.SPEECH_AI_ENABLED !== "true")) {
     return json({
       error: "AI speech processing is disabled until the account owner explicitly enables metered usage. Use your browser's built-in voice feature for now.",
       code: "SPEECH_AI_DISABLED"
     }, 503, origin);
   }
-  if (!env.AI || typeof env.AI.run !== "function") {
+  if (!env.WHISPER_BASE_URL && (!env.AI || typeof env.AI.run !== "function")) {
     return json({ error: "Cloudflare Workers AI is not connected to this deployment.", code: "AI_NOT_CONFIGURED" }, 503, origin);
   }
 
@@ -90,12 +91,14 @@ export async function onRequestPost({ request, env }) {
     const language = String(form.get("language") || "").slice(0, 12);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
-        audio: bytesToBase64(bytes),
-        task: "transcribe",
-        ...(language ? { language } : {}),
-        vad_filter: true
-      });
+      const result = env.WHISPER_BASE_URL
+        ? await runSelfHostedWhisper(env, file, language)
+        : await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+            audio: bytesToBase64(bytes),
+            task: "transcribe",
+            ...(language ? { language } : {}),
+            vad_filter: true
+          });
       const transcript = String(result?.text || "").trim();
       if (!transcript) return json({ error: "No clear speech was detected. Try recording again.", code: "EMPTY_TRANSCRIPT" }, 422, origin);
       return json({
@@ -103,12 +106,16 @@ export async function onRequestPost({ request, env }) {
         language: result?.transcription_info?.language || language || null,
         word_count: Number.isFinite(result?.word_count) ? result.word_count : null,
         segments: Array.isArray(result?.segments) ? result.segments.slice(0, 500) : [],
-        provider: "Cloudflare Workers AI Whisper"
+        provider: env.WHISPER_BASE_URL ? "Self-hosted Whisper" : "Cloudflare Workers AI Whisper"
       }, 200, origin);
     } catch (error) {
       console.error("CreatorFlow transcription failed:", error);
       return json({ error: "Audio transcription failed. Try a shorter recording or try again later.", code: "TRANSCRIPTION_FAILED" }, 502, origin);
     }
+  }
+
+  if (!env.AI || typeof env.AI.run !== "function") {
+    return json({ error: "Speech synthesis is not configured. Self-hosted Arabic TTS will be added separately.", code: "TTS_NOT_CONFIGURED" }, 503, origin);
   }
 
   let body;
