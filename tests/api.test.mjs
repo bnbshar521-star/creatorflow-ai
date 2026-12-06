@@ -17,6 +17,15 @@ function request(path, { method = "POST", headers = {}, body } = {}) {
   });
 }
 
+function verifiedArticle(title) {
+  const published = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const paragraph = "This independently published article explains the topic with supporting context, factual details, and a clear description of the reported development. ";
+  const article = paragraph.repeat(8);
+  return new Response(`<!doctype html><html><head><meta property="og:title" content="${title}"><meta property="article:published_time" content="${published}"></head><body><main><article>${article}</article></main></body></html>`, {
+    headers: { "Content-Type": "text/html; charset=utf-8" }
+  });
+}
+
 test("chat API rejects requests without a signed-in session", async () => {
   const response = await chatPost({ request: request("/api/chat", {
     headers: { "Content-Type": "application/json" },
@@ -169,6 +178,7 @@ test("Live research falls back to Tavily when the private index has no matches",
     if (url.includes("api.tavily.com/search")) {
       return Response.json({ results: [{ title: "Fresh result", url: "https://example.com/article", content: "Current source excerpt" }] });
     }
+    if (url === "https://example.com/article") return verifiedArticle("Fresh result");
     throw new Error("Unexpected fetch: " + url);
   };
   try {
@@ -201,6 +211,7 @@ test("Live research fails over from unavailable Tavily to Google Search", async 
     if (url.includes("googleapis.com/customsearch/v1")) {
       return Response.json({ items: [{ title: "Google result", link: "https://example.com/google", snippet: "Verified excerpt" }] });
     }
+    if (url === "https://example.com/google") return verifiedArticle("Google result");
     throw new Error("Unexpected fetch: " + url);
   };
   try {
@@ -225,13 +236,19 @@ test("Live research fails over from unavailable Tavily to Google Search", async 
   }
 });
 
-test("Live research reports an empty private index without pretending it found sources", async () => {
+test("Live research returns an explicit no-verified-sources error when index and public search are empty", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
-    if (String(input).includes("/auth/v1/user")) {
+    const url = String(input);
+    if (url.includes("/auth/v1/user")) {
       return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
     }
-    throw new Error("No external provider should be called.");
+    if (url.includes("html.duckduckgo.com/html/")) {
+      return new Response("<html><body>No matching public results</body></html>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+      });
+    }
+    throw new Error("Unexpected fetch: " + url);
   };
   try {
     const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
@@ -240,9 +257,10 @@ test("Live research reports an empty private index without pretending it found s
       body: JSON.stringify({ query: "a topic without indexed documents" })
     }), env: { SEARCH_DB: db } });
     const data = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(data.indexStatus, "warming_up");
-    assert.deepEqual(data.results, []);
+    assert.equal(response.status, 502);
+    assert.equal(data.code, "NO_VERIFIED_SOURCES");
+    assert.equal(data.provider, "none");
+    assert.match(data.error, /No source pages passed content and date verification/);
   } finally {
     globalThis.fetch = originalFetch;
   }
