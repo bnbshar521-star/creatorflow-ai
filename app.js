@@ -1400,9 +1400,61 @@
       if (!saveResponse.ok || !saveData.project?.id) throw new Error(saveData.error || (settings.lang === "ar" ? "تعذر حفظ ملفات المشروع." : "The generated files could not be saved."));
       const workspaceUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id);
       const reviewPassed = buildData.ready_for_review === true;
+      let repositorySaveStatus = "not_attempted";
+      let repositorySaveNote = settings.lang === "ar"
+        ? "لم تجتز الملفات مراجعة الجودة؛ لذلك لم تُرسل إلى مستودع المشاريع."
+        : "The files did not pass the quality gate, so they were not sent to the projects repository.";
+      if (reviewPassed) {
+        try {
+          const healthResponse = await fetch("/api/health", { cache: "no-store", signal: abortController.signal });
+          const healthData = await healthResponse.json().catch(() => ({}));
+          const checks = healthData.checks || {};
+          const bridgeReady = checks.supabase_service_role_secret === true &&
+            checks.github_token_secret === true &&
+            checks.dedicated_projects_repository === true;
+          if (bridgeReady) {
+            const executionResponse = await fetch("/api/execution", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + sessionData.session.access_token,
+                "Idempotency-Key": crypto.randomUUID()
+              },
+              body: JSON.stringify({
+                branch: "generated/" + crypto.randomUUID(),
+                message: "CreatorFlow: save generated project",
+                files: generatedFiles.map(file => ({ path: file.path, content: file.content }))
+              }),
+              signal: abortController.signal
+            });
+            const executionData = await executionResponse.json().catch(() => ({}));
+            if (executionResponse.ok && executionData.status === "completed") {
+              repositorySaveStatus = "saved";
+              repositorySaveNote = settings.lang === "ar"
+                ? "تم حفظ نسخة المشروع أيضاً في مستودع المشاريع بفرع مستقل."
+                : "A copy was also saved to the projects repository on an isolated branch.";
+            } else {
+              repositorySaveStatus = "failed";
+              repositorySaveNote = settings.lang === "ar"
+                ? "حُفظ المشروع في مساحة العمل، لكن تعذّر حفظ النسخة في مستودع المشاريع: " + String(executionData.error || "خطأ غير معروف")
+                : "The workspace copy was saved, but the projects-repository backup failed: " + String(executionData.error || "Unknown error");
+            }
+          } else {
+            repositorySaveStatus = "awaiting_secrets";
+            repositorySaveNote = settings.lang === "ar"
+              ? "حُفظ المشروع في مساحة العمل. النسخ التلقائي إلى مستودع المشاريع سيتفعّل بعد إعداد المتغيرات السرية."
+              : "The workspace copy was saved. Automatic projects-repository saving will activate after the encrypted settings are configured.";
+          }
+        } catch (error) {
+          repositorySaveStatus = "failed";
+          repositorySaveNote = settings.lang === "ar"
+            ? "حُفظ المشروع في مساحة العمل، لكن فحص النسخ الخارجي لم يكتمل."
+            : "The workspace copy was saved, but the external repository check did not complete.";
+        }
+      }
       return settings.lang === "ar"
-        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\nملاحظة: تم حفظ الملفات، لكن تشغيل الخادم الخلفي والنشر الفعلي يحتاجان إعداداً إضافياً."
-        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\nNote: Source files are saved; backend execution and production deployment require additional setup.";
+        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n**حالة النسخة الخارجية:** " + repositorySaveStatus + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\n" + repositorySaveNote + "\nتشغيل المشروع واختباره ونشره كرابط مستقل ما زال مرحلة لاحقة."
+        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n**External repository copy:** " + repositorySaveStatus + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\n" + repositorySaveNote + "\nRunning, testing, and publishing the project at its own URL remain later stages.";
     }
 
     const res = await fetch(endpoint, {
