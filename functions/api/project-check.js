@@ -37,5 +37,5 @@ export async function onRequestPost({request}) {
   let body;
   try { body = await request.json(); } catch { return reply({error:"Invalid JSON request."},400,origin); }
   const result = checkProjectFiles(body?.files);
-  return reply({ ...result, checked_for_user: auth.user.id },200,origin);
+  return reply(result,200,origin);
 }
