@@ -1191,6 +1191,10 @@
         });
         userMessage.documentAnalysisJobs = analysis.jobs;
         if (analysis.context) userMessage.content += "\n\n" + analysis.context;
+        const plainTextFiles = attachedFiles.filter((file) => !Array.isArray(file.chunks) || !file.chunks.length);
+        if (plainTextFiles.length) {
+          userMessage.content += "\n\n" + plainTextFiles.map((file) => "--- " + t("fileContextLabel") + ": " + file.name + " ---\n" + file.content + "\n--- End of " + file.name + " ---").join("\n\n");
+        }
         if (analysis.fallback.length) {
           userMessage.content += "\n\n" + (settings.lang === "ar"
             ? "ملاحظة: تعذّر تشغيل التحليل المحفوظ لبعض الملفات، لذلك أُرسل نصها المستخرج مباشرة."
