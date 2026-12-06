@@ -961,6 +961,7 @@
       }
       try {
         let content;
+        let chunks = [];
         if (isDocument) {
           const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
           if (sessionError || !sessionData?.session?.access_token) throw new Error(settings.lang === "ar" ? "انتهت الجلسة. سجّل الدخول مجدداً." : "Your session expired. Sign in again.");
@@ -974,10 +975,11 @@
           const result = await response.json().catch(() => ({}));
           if (!response.ok || typeof result.text !== "string") throw new Error(result.detail || result.error || (settings.lang === "ar" ? "تعذّر استخراج محتوى المستند." : "Could not extract document content."));
           content = result.text;
+          chunks = Array.isArray(result.chunks) ? result.chunks : [];
         } else {
           content = await file.text();
         }
-        pendingFiles.push({ name: file.name, content });
+        pendingFiles.push({ name: file.name, content, chunks });
       } catch (error) {
         alert(error?.message || t("fileReadError"));
       }
