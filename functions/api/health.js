@@ -78,13 +78,21 @@ export async function onRequestGet({ request, env }) {
 
   const strictOss = env.OSS_ONLY === "true";
   const inferenceReady = inference.status === "ready";
-  const specialistReady = inferenceReady && (!strictOss || env.OSS_SPECIALISTS_READY === "true");
+  const coreBindingsReady = !!env.MESSAGE_ANALYZER && !!env.INTENT_ANALYZER &&
+    !!env.TASK_PLANNER && !!env.FACT_CHECKER && !!env.QUALITY_CONTROLLER;
+  const specialistReady = inferenceReady && coreBindingsReady &&
+    (!strictOss || env.OSS_SPECIALISTS_READY === "true");
+  const builderBindingsReady = !!env.BUILD_TASKS && !!env.BUILDER_ARCHITECT &&
+    !!env.BUILDER_QUALITY && !!env.WEBSITE_BUILDER && !!env.APP_BUILDER;
   const services = {
     central_model: inference,
-    specialist_agents: { status: specialistReady ? "ready" : "blocked_by_model_readiness" },
+    specialist_agents: {
+      status: specialistReady ? "ready" : !inferenceReady ? "blocked_by_model_readiness"
+        : !coreBindingsReady ? "missing_bindings" : "readiness_confirmation_required"
+    },
     website_app_builder: {
-      status: specialistReady && !!env.BUILD_TASKS && !!env.BUILDER_ARCHITECT && !!env.BUILDER_QUALITY
-        ? "configured" : "not_ready"
+      status: specialistReady && builderBindingsReady ? "configured"
+        : !builderBindingsReady ? "missing_bindings" : "not_ready"
     },
     live_search: {
       status: env.SEARCH_DB && env.SEARXNG_BASE_URL ? "configured"
