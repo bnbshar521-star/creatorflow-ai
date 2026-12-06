@@ -4,6 +4,7 @@ import test from "node:test";
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
+import { onRequestPost as speechPost, onRequestOptions as speechOptions } from "../functions/api/speech.js";
 import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
 
 const origin = "https://creatorflow-ai-at6.pages.dev";
@@ -31,6 +32,108 @@ test("Live research API rejects requests without a signed-in Google session", as
     body: JSON.stringify({ query: "latest technology news" })
   }), env: {} });
   assert.equal(response.status, 401);
+});
+
+test("Speech API requires a signed-in Google account", async () => {
+  const response = await speechPost({ request: request("/api/speech", {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "synthesize", text: "Hello from CreatorFlow" })
+  }), env: { AI: { run: async () => new Uint8Array([1, 2, 3]) } } });
+  assert.equal(response.status, 401);
+});
+
+test("Speech API transcribes uploaded audio with multilingual Whisper", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch");
+  };
+  let calledModel = "";
+  let modelInput = null;
+  try {
+    const form = new FormData();
+    form.append("audio", new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" }), "voice.webm");
+    form.append("language", "ar");
+    const response = await speechPost({ request: request("/api/speech", {
+      headers: { Authorization: "Bearer test-token" },
+      body: form
+    }), env: { AI: { run: async (model, input) => {
+      calledModel = model;
+      modelInput = input;
+      return { text: "مرحبا بكم", word_count: 2, transcription_info: { language: "ar" }, segments: [] };
+    } } } });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(calledModel, "@cf/openai/whisper-large-v3-turbo");
+    assert.equal(modelInput.language, "ar");
+    assert.equal(data.text, "مرحبا بكم");
+    assert.equal(data.provider, "Cloudflare Workers AI Whisper");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Speech API generates MP3 audio for supported English text", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch");
+  };
+  let calledModel = "";
+  try {
+    const response = await speechPost({ request: request("/api/speech", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ action: "synthesize", text: "Hello from CreatorFlow" })
+    }), env: { AI: { run: async (model) => {
+      calledModel = model;
+      return new Uint8Array([73, 68, 51, 4]);
+    } } } });
+    assert.equal(response.status, 200);
+    assert.equal(calledModel, "@cf/deepgram/aura-2-en");
+    assert.equal(response.headers.get("Content-Type"), "audio/mpeg");
+    assert.deepEqual(Array.from(new Uint8Array(await response.arrayBuffer())), [73, 68, 51, 4]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Speech API does not misroute Arabic text to an English voice model", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    throw new Error("Unexpected fetch");
+  };
+  let modelCalled = false;
+  try {
+    const response = await speechPost({ request: request("/api/speech", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ action: "synthesize", text: "مرحبا" })
+    }), env: { AI: { run: async () => { modelCalled = true; return new Uint8Array([1]); } } } });
+    const data = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(data.code, "ARABIC_TTS_NOT_AVAILABLE");
+    assert.equal(modelCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Speech API rejects unsupported origins and handles preflight", async () => {
+  const blocked = await speechPost({ request: new Request("https://creatorflow-ai-at6.pages.dev/api/speech", {
+    method: "POST",
+    headers: { Origin: "https://attacker.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "synthesize", text: "Hello" })
+  }), env: {} });
+  const preflight = await speechOptions({ request: request("/api/speech", { method: "OPTIONS" }) });
+  assert.equal(blocked.status, 403);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
 });
 
 test("Live research falls back to Tavily when the private index has no matches", async () => {
