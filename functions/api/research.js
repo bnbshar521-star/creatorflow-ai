@@ -467,6 +467,55 @@ export async function onRequestPost({ request, env }) {
 
   const currentNews = isCurrentNewsQuery(query);
 
+  // Fast path for current news: the old sequential fallback chain spent too
+  // long probing blocked engines before reaching GDELT/RSS, so the request timed out.
+  if (currentNews) {
+    const verificationDiagnostics = {};
+    const discovery = await Promise.allSettled([
+      searchGoogleNewsRss(query), searchBingNewsRss(query), searchGdeltNews(query)
+    ]);
+    const names = ["Google News RSS", "Bing News RSS", "GDELT News API"];
+    const candidates = [];
+    const providerFailures = [];
+    const seen = new Set();
+    discovery.forEach((entry, index) => {
+      if (entry.status !== "fulfilled") {
+        providerFailures.push(names[index] + ": " + String(entry.reason?.message || entry.reason || "unavailable"));
+        return;
+      }
+      for (const item of entry.value || []) {
+        let normalized;
+        try { normalized = new URL(item.url).href; } catch { continue; }
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+        candidates.push({ ...item, url: normalized });
+      }
+    });
+    let results = await verifySearchResults(candidates.slice(0, 6), query, verificationDiagnostics);
+    if (!results.length) {
+      try {
+        const ddg = await searchDuckDuckGo(query);
+        const extra = ddg.filter(item => !seen.has(item.url)).slice(0, 4);
+        results = await verifySearchResults(extra, query, verificationDiagnostics);
+        if (results.length) candidates.push(...extra);
+      } catch (error) {
+        providerFailures.push("DuckDuckGo fallback: " + String(error?.message || error));
+      }
+    }
+    if (results.length) return reply({
+      provider: "Google News RSS / Bing News RSS / GDELT + publisher verification",
+      results, checkedAt: new Date().toISOString(),
+      freshnessPolicy: "News queries: dated publisher pages from the last 30 days only.",
+      rejectedCandidates: Math.max(0, candidates.length - results.length)
+    }, 200, origin);
+    return reply({
+      error: "No source pages passed content and date verification. No unverified results are being presented.",
+      code: "NO_VERIFIED_SOURCES", provider: "live-news discovery",
+      provider_failures: providerFailures, verification_diagnostics: verificationDiagnostics,
+      attempted_sources: names.concat(["DuckDuckGo fallback"]), checkedAt: new Date().toISOString()
+    }, 502, origin);
+  }
+
   // A local documentation index is not a live news provider. Do not let
   // stale indexed documents suppress live search for current-news requests.
   if (!currentNews && env.SEARCH_DB) {
