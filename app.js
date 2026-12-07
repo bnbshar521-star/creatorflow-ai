@@ -1188,7 +1188,8 @@
       const diagnostic = [
         data.code,
         data.provider ? "provider=" + data.provider : "",
-        ...(Array.isArray(data.provider_failures) ? data.provider_failures : [])
+        ...(Array.isArray(data.provider_failures) ? data.provider_failures : []),
+        ...(Array.isArray(data.attempted_sources) ? ["attempted=" + data.attempted_sources.join(", ")] : [])
       ].filter(Boolean).join(" | ");
       throw new Error((data.error || "Web search is unavailable.") + (diagnostic ? "\\n\\nSearch diagnostics: " + diagnostic : ""));
     }
