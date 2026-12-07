@@ -250,13 +250,19 @@ function parseGoogleNewsRss(xml) {
   return results;
 }
 function normalizeNewsDiscoveryQuery(query) {
-  const cleaned = String(query || "")
+  const raw = String(query || "");
+  const translated = raw
+    .replace(/الذكاء\s*الاصطناعي|ذكاء\s*اصطناعي/g, " artificial intelligence ")
+    .replace(/التكنولوجيا|تقنية|تقنيات/g, " technology ")
+    .replace(/الروبوتات|روبوت/g, " robotics ")
+    .replace(/الفضاء/g, " space ");
+  const cleaned = translated
     .replace(/\b(?:what|are|the|about|please|tell|me|find|show|give|latest|newest|current|recent|breaking|news|today|yesterday|this week|this month|2026)\b/gi, " ")
     .replace(/ما|هي|هو|عن|من|في|اليوم|أحدث|آخر|اخر|أخبار|اخبار|حديث|حالي|الجديدة|جديد/g, " ")
     .replace(/[?!،,.؛:]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return cleaned.split(" ").filter((term) => term.length > 1).slice(0, 8).join(" ") || String(query || "").slice(0, 160);
+  return cleaned.split(" ").filter((term) => term.length > 1).slice(0, 8).join(" ") || raw.slice(0, 160);
 }
 
 async function searchGdeltNews(query) {
@@ -282,6 +288,41 @@ async function searchGdeltNews(query) {
   })).filter((item) => item.title && /^https?:\/\//i.test(item.url));
   if (!results.length) throw new Error("GDELT returned no article candidates.");
   return results;
+}
+
+async function searchPublisherRss(query) {
+  const normalized = normalizeNewsDiscoveryQuery(query);
+  const isAiTopic = /\b(?:artificial intelligence|ai|machine learning|chatgpt|openai|generative ai|technology|tech)\b/i.test(normalized) ||
+    /الذكاء\s*الاصطناعي|ذكاء\s*اصطناعي|تقنية|تكنولوجيا/.test(String(query || ""));
+  if (!isAiTopic) return [];
+  const feeds = [
+    { name: "The Verge", url: "https://www.theverge.com/rss/index.xml" },
+    { name: "TechCrunch", url: "https://techcrunch.com/feed/" },
+    { name: "Ars Technica", url: "https://feeds.arstechnica.com/arstechnica/index" },
+    { name: "MIT Technology Review", url: "https://www.technologyreview.com/feed/" }
+  ];
+  const responses = await Promise.allSettled(feeds.map(async (feed) => {
+    const response = await fetch(feed.url, {
+      headers: { "Accept": "application/rss+xml,application/atom+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) throw new Error(feed.name + " RSS HTTP " + response.status);
+    const items = parseGoogleNewsRss(await response.text());
+    if (!items.length) throw new Error(feed.name + " RSS contained no dated items");
+    return items.map((item) => ({ ...item, provider: feed.name }));
+  }));
+  const results = [];
+  const seen = new Set();
+  const relevant = /\b(ai|artificial intelligence|machine learning|deep learning|generative|chatgpt|openai|anthropic|google deepmind|gemini|llm|robotics|technology|tech)\b/i;
+  for (const response of responses) {
+    if (response.status !== "fulfilled") continue;
+    for (const item of response.value) {
+      if (!relevant.test(item.title + " " + item.content) || seen.has(item.url)) continue;
+      seen.add(item.url);
+      results.push(item);
+    }
+  }
+  return results.sort((a, b) => Date.parse(b.publishedDate) - Date.parse(a.publishedDate)).slice(0, 10);
 }
 
 async function searchBingNewsRss(query) {
@@ -436,7 +477,10 @@ async function verifySearchResults(items, query, diagnostics = null) {
       const providerSnippet = stripHtml(item.content || "");
       const content = pageContent.length >= 160 ? pageContent : [pageContent, providerSnippet].filter(Boolean).join(" ");
       // Some publishers render most article text client-side. A successfully fetched HTML page plus a meaningful provider snippet and a valid publication date is still useful evidence; reject only near-empty material.\n      if (content.length < 60) { recordVerificationDiagnostic(diagnostics, "content_too_short"); return null; }
-      const publishedDate = articleDate(html) || String(item.publishedDate || "");
+      // Current-news freshness is proven by the publisher page itself, never by
+      // a search feed's pubDate or a discovery timestamp.
+      const pagePublishedDate = articleDate(html);
+      const publishedDate = currentNews ? pagePublishedDate : (pagePublishedDate || String(item.publishedDate || ""));
       const publishedTime = Date.parse(publishedDate);
       if (currentNews && !Number.isFinite(publishedTime)) { recordVerificationDiagnostic(diagnostics, "publication_date_missing"); return null; }
       if (currentNews && publishedTime > now + 86400000) { recordVerificationDiagnostic(diagnostics, "publication_date_in_future"); return null; }
@@ -512,6 +556,28 @@ export async function onRequestPost({ request, env }) {
         providerFailures.push("DuckDuckGo fallback: " + String(error?.message || error));
       }
     }
+    // Independent publisher feeds keep discovery available when shared
+    // aggregators return 429/503. Their dates are not trusted; publisher
+    // pages still must pass normal content + publication-date verification.
+    if (!results.length) {
+      try {
+        const publisherCandidates = await searchPublisherRss(query);
+        if (publisherCandidates.length) {
+          const publisherResults = await verifySearchResults(publisherCandidates, query, verificationDiagnostics);
+          if (publisherResults.length) {
+            candidates.push(...publisherCandidates);
+            results = publisherResults;
+            providerFailures.push("Aggregator outage: publisher RSS fallback succeeded.");
+          } else {
+            providerFailures.push("Publisher RSS returned candidates, but publisher pages failed content/date verification.");
+          }
+        } else {
+          providerFailures.push("Publisher RSS fallback returned no relevant AI/technology candidates.");
+        }
+      } catch (error) {
+        providerFailures.push("Publisher RSS fallback: " + String(error?.message || error));
+      }
+    }
     if (results.length) return reply({
       provider: "Google News RSS / Bing News RSS / GDELT + publisher verification",
       results, checkedAt: new Date().toISOString(),
@@ -522,7 +588,7 @@ export async function onRequestPost({ request, env }) {
       error: "No source pages passed content and date verification. No unverified results are being presented.",
       code: "NO_VERIFIED_SOURCES", provider: "live-news discovery",
       provider_failures: providerFailures, verification_diagnostics: verificationDiagnostics,
-      attempted_sources: names.concat(["DuckDuckGo fallback"]), checkedAt: new Date().toISOString()
+      attempted_sources: names.concat(["DuckDuckGo fallback", "Publisher RSS fallback"]), checkedAt: new Date().toISOString()
     }, 502, origin);
   }
 
