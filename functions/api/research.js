@@ -249,6 +249,30 @@ function parseGoogleNewsRss(xml) {
   }
   return results;
 }
+async function searchGdeltNews(query) {
+  const url = new URL("https://api.gdeltproject.org/api/v2/doc/doc");
+  url.searchParams.set("query", query);
+  url.searchParams.set("mode", "ArtList");
+  url.searchParams.set("format", "json");
+  url.searchParams.set("maxrecords", "20");
+  url.searchParams.set("sort", "HybridRel");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "CreatorFlowResearch/1.0" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("GDELT returned HTTP " + response.status);
+  const data = await response.json().catch(() => ({}));
+  const results = (Array.isArray(data.articles) ? data.articles : []).slice(0, 12).map((item) => ({
+    title: String(item.title || "").slice(0, 240),
+    url: String(item.url || ""),
+    content: "",
+    // seendate is discovery time, NOT publication time; publication is verified from the article page.
+    discoveredAt: String(item.seendate || "")
+  })).filter((item) => item.title && /^https?:\\/\\//i.test(item.url));
+  if (!results.length) throw new Error("GDELT returned no article candidates.");
+  return results;
+}
+
 async function searchBingNewsRss(query) {
   const url = new URL("https://www.bing.com/news/search");
   url.searchParams.set("q", query);
@@ -594,6 +618,23 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  // GDELT is an independent, free news discovery source. Its seen-date is diagnostic only;
+  // the publisher page must still provide a verifiable publication date for current-news queries.
+  if (!results.length && currentNews) {
+    try {
+      const gdeltCandidates = await searchGdeltNews(query);
+      const gdeltResults = await verifySearchResults(gdeltCandidates, query);
+      if (gdeltResults.length) {
+        candidates = gdeltCandidates;
+        results = gdeltResults;
+        provider = "GDELT + publisher verification";
+      } else {
+        providerFailures.push("GDELT found " + gdeltCandidates.length + " articles, but publisher pages did not pass content/date verification.");
+      }
+    } catch (error) {
+      providerFailures.push("GDELT: " + String(error?.message || error));
+    }
+  }
   // Google News RSS supplies dated article links when ordinary web-search HTML is blocked.
   if (!results.length) {
     try {
@@ -635,7 +676,7 @@ export async function onRequestPost({ request, env }) {
     code: "NO_VERIFIED_SOURCES",
     provider: provider || "none",
     provider_failures: providerFailures.slice(0, 12),
-    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "Google News RSS", "Bing News RSS"],
+    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "GDELT News API", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
 }
