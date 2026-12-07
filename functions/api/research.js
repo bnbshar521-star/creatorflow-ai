@@ -568,6 +568,41 @@ export async function onRequestPost({ request, env }) {
       if (!found.length) throw new Error("Google Search returned no candidates");
       return found;
     }});
+    if (!configuredSearx.length) discoveryTasks.push({ name: "Public SearXNG rotation", run: async () => {
+      const registryResponse = await fetch("https://searx.space/data/instances.json", {
+        headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000)
+      });
+      if (!registryResponse.ok) throw new Error("SearXNG registry HTTP " + registryResponse.status);
+      const registry = await registryResponse.json();
+      const instances = Object.entries(registry?.instances || {})
+        .filter(([base, info]) => {
+          try {
+            return new URL(base).protocol === "https:" && info?.main === true &&
+              info?.http?.status_code === 200 &&
+              Number(info?.timing?.search?.success_percentage || 0) >= 70 &&
+              Number(info?.uptime?.uptimeWeek || 0) >= 90;
+          } catch { return false; }
+        })
+        .sort((a, b) => Number(b[1]?.timing?.search?.success_percentage || 0) -
+          Number(a[1]?.timing?.search?.success_percentage || 0))
+        .slice(0, 5).map(([base]) => {
+          let value = base;
+          while (value.endsWith("/")) value = value.slice(0, -1);
+          return value;
+        });
+      const attempts = await Promise.all(instances.map(async (base) => {
+        try {
+          const url = new URL(base + "/search");
+          url.searchParams.set("q", query); url.searchParams.set("format", "json");
+          const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000) });
+          if (!response.ok || !(response.headers.get("content-type") || "").includes("json")) return [];
+          return normalizeSearxResults((await response.json()).results);
+        } catch { return []; }
+      }));
+      const found = attempts.flat();
+      if (!found.length) throw new Error("No healthy public SearXNG instance returned results");
+      return found;
+    }});
     if (configuredSearx.length) discoveryTasks.push({ name: "Configured SearXNG", run: async () => {
       const attempts = await Promise.all(configuredSearx.slice(0, 3).map(async (base) => {
         try {
@@ -610,6 +645,23 @@ export async function onRequestPost({ request, env }) {
         if (results.length) candidates.push(...extra);
       } catch (error) {
         providerFailures.push("DuckDuckGo fallback: " + String(error?.message || error));
+      }
+    }
+    if (!results.length) {
+      try {
+        const htmlFallback = await searchHtmlFallbacks(query);
+        if (htmlFallback.successful?.results?.length) {
+          const extra = htmlFallback.successful.results.filter(item => !seen.has(item.url)).slice(0, 5);
+          const htmlResults = await verifySearchResults(extra, query, verificationDiagnostics);
+          if (htmlResults.length) {
+            candidates.push(...extra);
+            results = htmlResults;
+            providerFailures.push("Aggregator outage: " + htmlFallback.successful.name + " HTML fallback succeeded.");
+          }
+        }
+        providerFailures.push(...htmlFallback.failures.slice(0, 3));
+      } catch (error) {
+        providerFailures.push("HTML search fallback: " + String(error?.message || error));
       }
     }
     // Independent publisher feeds keep discovery available when shared
