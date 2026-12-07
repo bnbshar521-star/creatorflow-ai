@@ -163,9 +163,14 @@ async function indexSource(db, source, robotsCache) {
       if (page) verified.push(page);
     }
     if (verified.length) {
-      await db.batch(verified.map(item => db.prepare(
-        "INSERT INTO search_documents (url, domain, title, content, published_at, fetched_at, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET domain=excluded.domain,title=excluded.title,content=excluded.content,published_at=excluded.published_at,fetched_at=excluded.fetched_at,content_hash=excluded.content_hash"
-      ).bind(item.url, item.domain, item.title, item.content, item.published_at, item.fetched_at, await hashText(item.title + "\n" + item.content))));
+      const statements = [];
+      for (const item of verified) {
+        const contentHash = await hashText(item.title + "\\n" + item.content);
+        statements.push(db.prepare(
+          "INSERT INTO search_documents (url, domain, title, content, published_at, fetched_at, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET domain=excluded.domain,title=excluded.title,content=excluded.content,published_at=excluded.published_at,fetched_at=excluded.fetched_at,content_hash=excluded.content_hash"
+        ).bind(item.url, item.domain, item.title, item.content, item.published_at, item.fetched_at, contentHash));
+      }
+      await db.batch(statements);
     }
     await db.prepare("UPDATE search_sources SET last_fetched_at=?, last_success_at=?, last_error=NULL, last_indexed_count=? WHERE id=?")
       .bind(new Date().toISOString(), new Date().toISOString(), verified.length, source.id).run();
