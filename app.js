@@ -172,8 +172,18 @@
   }
 
   function cleanMessagesForCloud(messages) {
+    // The conversations.messages CHECK caps the JSON value at 2 MB.
+    // Generated image bytes are intentionally kept in the browser, not duplicated
+    // into the conversation JSON row in Postgres.
     return (Array.isArray(messages) ? messages : []).filter((message) => !message.pending)
-      .map(({ imageData, pending, ...message }) => message);
+      .slice(-50)
+      .map(({ imageData, pending, ...message }) => {
+        const content = String(message.content || "")
+          .replace(/\\[\\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/g,
+            "[Generated image kept on this device; image bytes are not included in cloud sync]")
+          .slice(0, 20000);
+        return { ...message, content };
+      });
   }
 
   function queueCloudSync() {
@@ -265,18 +275,37 @@
     projects = (projectResult.data || []).map((row) => ({
       id: row.id, name: row.name, brief: row.brief || "", createdAt: new Date(row.created_at).getTime()
     }));
-    conversations = (conversationResult.data || []).map((row) => ({
-      id: row.id, projectId: row.project_id, title: row.title,
-      messages: cleanMessagesForCloud(row.messages), createdAt: new Date(row.created_at).getTime()
-    }));
+    const localImageMarkers = new Map(conversations.map((conv) => [
+      conv.id,
+      (conv.messages || []).map((message) =>
+        String(message.content || "").match(/\\[\\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/)?.[0] || null)
+    ]));
+    conversations = (conversationResult.data || []).map((row) => {
+      const messages = Array.isArray(row.messages) ? row.messages : [];
+      const localMarkers = localImageMarkers.get(row.id) || [];
+      const restoredMessages = messages.map((message, index) => {
+        const marker = localMarkers[index];
+        if (!marker || !String(message.content || "").includes("[Generated image kept on this device")) return message;
+        return { ...message, content: String(message.content).replace(
+          "[Generated image kept on this device; image bytes are not included in cloud sync]", marker
+        ) };
+      });
+      return {
+        id: row.id, projectId: row.project_id, title: row.title,
+        messages: restoredMessages, createdAt: new Date(row.created_at).getTime()
+      };
+    });
     saveProjectsLocalOnly();
     saveConversationsLocalOnly();
   }
 
   function saveProjectsLocalOnly() { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); }
   function saveConversationsLocalOnly() {
+    // Preserve generated image data URLs in this browser's local cache.
     localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations.map((conv) => ({
-      ...conv, messages: cleanMessagesForCloud(conv.messages)
+      ...conv,
+      messages: conv.messages.filter((message) => !message.pending)
+        .map(({ imageData, pending, ...message }) => message)
     }))));
   }
 
