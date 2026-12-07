@@ -277,7 +277,7 @@
     }));
     const localImageMarkers = new Map(conversations.map((conv) => [
       conv.id,
-      (conv.messages || []).map((message) =>
+      (conv.messages || []).slice(-50).map((message) =>
         String(message.content || "").match(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/)?.[0] || null)
     ]));
     conversations = (conversationResult.data || []).map((row) => {
