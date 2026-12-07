@@ -364,7 +364,17 @@ async function searchGoogleNewsRss(query) {
 }
 
 function internalQuery(query) {
-  return query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.slice(0, 12) || [];
+  const stopWords = new Set([
+    "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
+    "which", "who", "how", "why", "are", "was", "were", "is", "am", "be", "been",
+    "being", "have", "has", "had", "do", "does", "did", "can", "could", "would",
+    "should", "will", "please", "tell", "show", "find", "about", "latest", "news",
+    "today", "recent", "current", "أحدث", "احدث", "آخر", "اخر", "أخبار", "اخبار",
+    "اليوم", "عن", "ما", "ماذا", "كيف", "لماذا", "هل", "هو", "هي", "في", "من",
+    "على", "مع", "هذا", "هذه", "كان", "كانت", "ماهي", "ماهو"
+  ]);
+  const tokens = String(query || "").toLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu) || [];
+  return [...new Set(tokens.filter((term) => !stopWords.has(term)))].slice(0, 10);
 }
 async function searchOwnIndex(db, query) {
   const terms = internalQuery(query);
@@ -373,12 +383,12 @@ async function searchOwnIndex(db, query) {
   const result = await db.prepare(`
     SELECT d.title, d.url, d.domain, d.published_at AS publishedDate,
       snippet(search_documents_fts, 1, '⟦', '⟧', ' … ', 22) AS content,
-      bm25(search_documents_fts) AS score
+      bm25(search_documents_fts, 8.0, 1.0, 0.1) AS score
     FROM search_documents_fts
     JOIN search_documents d ON d.id = search_documents_fts.rowid
     WHERE search_documents_fts MATCH ?
     ORDER BY score
-    LIMIT 5
+    LIMIT 8
   `).bind(match).all();
   return (result.results || []).map((row) => ({
     title: String(row.title || "").slice(0, 240),
