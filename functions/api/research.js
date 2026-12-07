@@ -535,7 +535,7 @@ export async function onRequestPost({ request, env }) {
     const configuredSearx = [
       ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(",").flatMap(value => value.split(String.fromCharCode(10))) : []),
       ...(typeof env.SEARXNG_BASE_URL === "string" ? [env.SEARXNG_BASE_URL] : [])
-    ].map(value => value.trim().replace(/\\/+$/, "")).filter(Boolean);
+    ].map(value => { let base = value.trim(); while (base.endsWith("/")) base = base.slice(0, -1); return base; }).filter(Boolean);
     // The previous current-news fast path bypassed configured APIs completely.
     const discoveryTasks = [
       { name: "Google News RSS", run: () => searchGoogleNewsRss(query) },
