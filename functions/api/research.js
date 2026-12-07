@@ -532,10 +532,59 @@ export async function onRequestPost({ request, env }) {
   // long probing blocked engines before reaching GDELT/RSS, so the request timed out.
   if (currentNews) {
     const verificationDiagnostics = {};
-    const discovery = await Promise.allSettled([
-      searchGoogleNewsRss(query), searchBingNewsRss(query), searchGdeltNews(query)
-    ]);
-    const names = ["Google News RSS", "Bing News RSS", "GDELT News API"];
+    const configuredSearx = [
+      ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(",").flatMap(value => value.split(String.fromCharCode(10))) : []),
+      ...(typeof env.SEARXNG_BASE_URL === "string" ? [env.SEARXNG_BASE_URL] : [])
+    ].map(value => value.trim().replace(/\\/+$/, "")).filter(Boolean);
+    // The previous current-news fast path bypassed configured APIs completely.
+    const discoveryTasks = [
+      { name: "Google News RSS", run: () => searchGoogleNewsRss(query) },
+      { name: "Bing News RSS", run: () => searchBingNewsRss(query) },
+      { name: "GDELT News API", run: () => searchGdeltNews(query) }
+    ];
+    if (env.TAVILY_API_KEY) discoveryTasks.push({ name: "Tavily API", run: async () => {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query, topic: "news", time_range: "month", search_depth: "advanced", max_results: 8, include_answer: false }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Tavily returned HTTP " + response.status);
+      const found = normalizeTavilyResults(data.results);
+      if (!found.length) throw new Error("Tavily returned no candidates");
+      return found;
+    }});
+    const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
+    const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
+    if (googleKey && googleEngine) discoveryTasks.push({ name: "Google Programmable Search", run: async () => {
+      const url = new URL("https://www.googleapis.com/customsearch/v1");
+      url.searchParams.set("key", googleKey); url.searchParams.set("cx", googleEngine);
+      url.searchParams.set("q", query); url.searchParams.set("num", "8");
+      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Google Search returned HTTP " + response.status);
+      const found = normalizeGoogleResults(data.items);
+      if (!found.length) throw new Error("Google Search returned no candidates");
+      return found;
+    }});
+    if (configuredSearx.length) discoveryTasks.push({ name: "Configured SearXNG", run: async () => {
+      const attempts = await Promise.all(configuredSearx.slice(0, 3).map(async (base) => {
+        try {
+          const url = new URL(base + "/search");
+          url.searchParams.set("q", query); url.searchParams.set("format", "json");
+          const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(7000) });
+          if (!response.ok) return [];
+          const data = await response.json();
+          return normalizeSearxResults(data.results);
+        } catch { return []; }
+      }));
+      const found = attempts.flat();
+      if (!found.length) throw new Error("Configured SearXNG returned no candidates");
+      return found;
+    }});
+    const discovery = await Promise.allSettled(discoveryTasks.map(task => task.run()));
+    const names = discoveryTasks.map(task => task.name);
     const candidates = [];
     const providerFailures = [];
     const seen = new Set();
@@ -586,7 +635,7 @@ export async function onRequestPost({ request, env }) {
       }
     }
     if (results.length) return reply({
-      provider: "Google News RSS / Bing News RSS / GDELT + publisher verification",
+      provider: "Live search providers + publisher verification",
       results, checkedAt: new Date().toISOString(),
       freshnessPolicy: "News queries: dated publisher pages from the last 30 days only.",
       rejectedCandidates: Math.max(0, candidates.length - results.length)
