@@ -268,7 +268,7 @@ async function searchGdeltNews(query) {
     content: "",
     // seendate is discovery time, NOT publication time; publication is verified from the article page.
     discoveredAt: String(item.seendate || "")
-  })).filter((item) => item.title && /^https?:\\/\\//i.test(item.url));
+  })).filter((item) => item.title && /^https?:\/\//i.test(item.url));
   if (!results.length) throw new Error("GDELT returned no article candidates.");
   return results;
 }
