@@ -350,18 +350,42 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
-  // Prefer a configured self-hosted SearXNG provider before the keyless fallback.
-  if (!candidates.length && env.SEARXNG_BASE_URL) {
-    try {
-      const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
-      const url = new URL(base + "/search");
-      url.searchParams.set("format", "json");
-      url.searchParams.set("q", query);
-      const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok) { candidates = normalizeSearxResults(data.results); provider = "Self-hosted SearXNG"; }
-      else providerFailures.push("SearXNG search failed.");
-    } catch { providerFailures.push("SearXNG could not be reached."); }
+  // Rotate through configured self-hosted SearXNG instances.
+  // Set SEARXNG_BASE_URLS to comma/newline-separated instance URLs.
+  // Keep SEARXNG_BASE_URL compatible with existing deployments.
+  if (!candidates.length) {
+    const configuredSearx = [
+      ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(/[\\n,]+/) : []),
+      ...(typeof env.SEARXNG_BASE_URL === "string" ? [env.SEARXNG_BASE_URL] : [])
+    ].map(value => value.trim().replace(/\\/+$/, "")).filter(Boolean);
+    const searxInstances = [...new Set(configuredSearx)].slice(0, 20);
+    for (const base of searxInstances) {
+      try {
+        const url = new URL(base + "/search");
+        if (!["https:", "http:"].includes(url.protocol)) continue;
+        url.searchParams.set("format", "json");
+        url.searchParams.set("q", query);
+        const response = await fetch(url, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) {
+          providerFailures.push("A configured SearXNG instance returned an error.");
+          continue;
+        }
+        const data = await response.json().catch(() => ({}));
+        const found = normalizeSearxResults(data.results);
+        if (!found.length) {
+          providerFailures.push("A configured SearXNG instance returned no usable results.");
+          continue;
+        }
+        candidates = found;
+        provider = "Self-hosted SearXNG";
+        break;
+      } catch {
+        providerFailures.push("A configured SearXNG instance could not be reached.");
+      }
+    }
   }
 
   if (!candidates.length) {
