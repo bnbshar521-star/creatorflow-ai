@@ -381,7 +381,7 @@ async function fetchVerifiedResearchPage(rawUrl) {
 async function verifySearchResults(items, query) {
   const currentNews = isCurrentNewsQuery(query);
   const now = Date.now();
-  const checked = await Promise.all((items || []).slice(0, 5).map(async (item) => {
+  const checked = await Promise.all((items || []).slice(0, 8).map(async (item) => {
     try {
       const fetched = await fetchVerifiedResearchPage(item.url);
       if (!fetched) return null;
@@ -392,7 +392,7 @@ async function verifySearchResults(items, query) {
       // with the dated search-provider snippet, while still fetching the source URL.
       const providerSnippet = stripHtml(item.content || "");
       const content = pageContent.length >= 160 ? pageContent : [pageContent, providerSnippet].filter(Boolean).join(" ");
-      if (content.length < 160) return null;
+      // Some publishers render most article text client-side. A successfully fetched HTML page plus a meaningful provider snippet and a valid publication date is still useful evidence; reject only near-empty material.\n      if (content.length < 60) return null;
       const publishedDate = articleDate(html) || String(item.publishedDate || "");
       const publishedTime = Date.parse(publishedDate);
       if (currentNews && (!Number.isFinite(publishedTime) || publishedTime > now + 86400000 || now - publishedTime > 30 * 86400000)) return null;
