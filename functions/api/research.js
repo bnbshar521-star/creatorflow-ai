@@ -132,7 +132,7 @@ function parseGoogleNewsRss(xml) {
     const read = (tag) => {
       const pattern = new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)<\\/" + tag + ">", "i");
       const value = item.match(pattern)?.[1] || "";
-      return decodeHtml(value.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1").replace(/<[^>]+>/g, " ").trim());
+      return decodeHtml(value.replaceAll("<![CDATA[", "").replaceAll("]]>", "").replace(/<[^>]+>/g, " ").trim());
     };
     const title = read("title");
     const rawUrl = read("link");
