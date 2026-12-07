@@ -124,6 +124,43 @@ async function searchDuckDuckGo(query) {
   return results;
 }
 
+function parseGoogleNewsRss(xml) {
+  const results = [];
+  for (const match of String(xml || "").matchAll(/<item(?:\\s[^>]*)?>([\\s\\S]*?)<\\/item>/gi)) {
+    const item = match[1];
+    const read = (tag) => {
+      const value = item.match(new RegExp("<" + tag + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/" + tag + ">", "i"))?.[1] || "";
+      return decodeHtml(value.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1").replace(/<[^>]+>/g, " ").trim());
+    };
+    const title = read("title");
+    const rawUrl = read("link");
+    const publishedDate = read("pubDate");
+    const content = stripHtml(read("description")).slice(0, 1400);
+    if (!title || !rawUrl || !Number.isFinite(Date.parse(publishedDate))) continue;
+    let url;
+    try { url = new URL(rawUrl); } catch { continue; }
+    if (url.protocol !== "https:") continue;
+    results.push({ title: title.slice(0, 240), url: url.href, content, publishedDate: new Date(publishedDate).toISOString() });
+    if (results.length >= 8) break;
+  }
+  return results;
+}
+async function searchGoogleNewsRss(query) {
+  const url = new URL("https://news.google.com/rss/search");
+  url.searchParams.set("q", query);
+  url.searchParams.set("hl", "en-US");
+  url.searchParams.set("gl", "US");
+  url.searchParams.set("ceid", "US:en");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/rss+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("Google News RSS returned an error.");
+  const results = parseGoogleNewsRss(await response.text());
+  if (!results.length) throw new Error("Google News RSS returned no dated results.");
+  return results;
+}
+
 function internalQuery(query) {
   return query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.slice(0, 12) || [];
 }
@@ -327,7 +364,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   let results = await verifySearchResults(candidates, query);
-  // If the first provider's links cannot be opened or verified, try the keyless live provider once.
+  // If the first provider's links cannot be opened or verified, try independent live sources.
   if (!results.length && provider !== "DuckDuckGo") {
     try {
       const fallbackCandidates = await searchDuckDuckGo(query);
@@ -338,6 +375,20 @@ export async function onRequestPost({ request, env }) {
         provider = "DuckDuckGo";
       }
     } catch { providerFailures.push("DuckDuckGo fallback could not return verifiable pages."); }
+  }
+  // Google News RSS supplies dated article links when ordinary web-search HTML is blocked.
+  if (!results.length) {
+    try {
+      const rssCandidates = await searchGoogleNewsRss(query);
+      const rssResults = await verifySearchResults(rssCandidates, query);
+      if (rssResults.length) {
+        candidates = rssCandidates;
+        results = rssResults;
+        provider = "Google News RSS";
+      } else {
+        providerFailures.push("Google News RSS returned links, but none passed article verification.");
+      }
+    } catch { providerFailures.push("Google News RSS could not return usable dated results."); }
   }
   if (results.length) {
     return reply({
