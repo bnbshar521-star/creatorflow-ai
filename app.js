@@ -1050,7 +1050,10 @@
           const message = settings.lang === "ar"
             ? "ما قدرت أتحقق من مصادر حديثة وموثوقة لهذا الطلب. لذلك لن أقدّم أخباراً أو تواريخ على أنها مؤكدة. جرّب البحث لاحقاً."
             : "I couldn't verify recent, reliable sources for this request, so I won't present news or dates as confirmed. Please try the search again later.";
-          pendingMsg.content = message;
+          const detail = searchError?.message && !/could not verify recent|ما قدرت أتحقق/i.test(searchError.message)
+            ? "\\n\\n" + searchError.message
+            : "";
+          pendingMsg.content = message + detail;
           pendingMsg.error = true;
         }
       }
@@ -1160,7 +1163,14 @@
       signal: controller.signal
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Web search is unavailable.");
+    if (!response.ok) {
+      const diagnostic = [
+        data.code,
+        data.provider ? "provider=" + data.provider : "",
+        ...(Array.isArray(data.provider_failures) ? data.provider_failures : [])
+      ].filter(Boolean).join(" | ");
+      throw new Error((data.error || "Web search is unavailable.") + (diagnostic ? "\\n\\nSearch diagnostics: " + diagnostic : ""));
+    }
     if (!Array.isArray(data.results) || !data.results.length) {
       const providerMessage = typeof data.message === "string" ? data.message : "";
       throw new Error(providerMessage || (settings.lang === "ar" ? "لم يعثر البحث على مصادر مناسبة. جرّب صياغة أخرى." : "No useful sources were found. Try a different query."));
