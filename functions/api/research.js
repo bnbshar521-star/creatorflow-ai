@@ -251,10 +251,10 @@ function parseGoogleNewsRss(xml) {
 }
 function normalizeNewsDiscoveryQuery(query) {
   const cleaned = String(query || "")
-    .replace(/\\b(?:what|are|the|about|please|tell|me|find|show|give|latest|newest|current|recent|breaking|news|today|yesterday|this week|this month|2026)\\b/gi, " ")
+    .replace(/\b(?:what|are|the|about|please|tell|me|find|show|give|latest|newest|current|recent|breaking|news|today|yesterday|this week|this month|2026)\b/gi, " ")
     .replace(/ما|هي|هو|عن|من|في|اليوم|أحدث|آخر|اخر|أخبار|اخبار|حديث|حالي|الجديدة|جديد/g, " ")
     .replace(/[?!،,.؛:]+/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
   return cleaned.split(" ").filter((term) => term.length > 1).slice(0, 8).join(" ") || String(query || "").slice(0, 160);
 }
