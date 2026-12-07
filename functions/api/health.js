@@ -30,9 +30,25 @@ export async function onRequestGet({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return response({ error: "Origin not allowed." }, 403, origin);
 
+  let searchIndexReadable = false;
+  let searchIndexDocuments = null;
+  if (env.SEARCH_DB) {
+    try {
+      const row = await env.SEARCH_DB.prepare(
+        "SELECT COUNT(*) AS documents FROM search_documents"
+      ).first();
+      searchIndexDocuments = Number(row?.documents) || 0;
+      searchIndexReadable = true;
+    } catch {
+      // Report an unavailable or uninitialized index without exposing database details.
+    }
+  }
+
   const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
+    search_index_readable: searchIndexReadable,
+    search_index_populated: searchIndexReadable && searchIndexDocuments > 0,
     builder_tasks: !!env.BUILD_TASKS,
     website_builder: !!env.WEBSITE_BUILDER,
     app_builder: !!env.APP_BUILDER,
@@ -41,10 +57,14 @@ export async function onRequestGet({ request, env }) {
     dedicated_projects_repository: typeof env.PROJECTS_GITHUB_REPOSITORY === "string" && env.PROJECTS_GITHUB_REPOSITORY.includes("/") && env.PROJECTS_GITHUB_REPOSITORY !== "bnbshar521-star/creatorflow-ai"
   };
   const missing = Object.entries(checks).filter(([, ready]) => !ready).map(([name]) => name);
+  const requiredMissing = missing.filter((name) => !name.startsWith("search_index_"));
+  const status = requiredMissing.length ? "needs_configuration" :
+    (!checks.search_index_readable || !checks.search_index_populated ? "degraded" : "ready");
   return response({
     service: "CreatorFlow AI",
-    status: missing.length ? "needs_configuration" : "ready",
+    status,
     checks,
+    search_index_documents: searchIndexDocuments,
     missing,
     checked_at: new Date().toISOString()
   }, 200, origin);
