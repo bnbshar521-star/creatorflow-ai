@@ -422,6 +422,52 @@ async function storeVerifiedSearchResults(db, items) {
   return statements.length;
 }
 
+function searchCacheKey(query) {
+  return String(query || "").toLowerCase().replace(/\\s+/g, " ").trim().slice(0, 400);
+}
+
+async function readVerifiedSearchCache(db, query) {
+  if (!db) return null;
+  const key = searchCacheKey(query);
+  if (!key) return null;
+  try {
+    const row = await db.prepare(
+      "SELECT results_json, provider, expires_at FROM search_query_cache WHERE query_key = ? AND expires_at > ? LIMIT 1"
+    ).bind(key, new Date().toISOString()).first();
+    if (!row?.results_json) return null;
+    const results = JSON.parse(row.results_json);
+    if (!Array.isArray(results) || !results.length ||
+        results.some(item => item?.verificationStatus !== "page_fetched_content_extracted" || !/^https:\\/\\//i.test(String(item.url || "")))) return null;
+    return { results, provider: String(row.provider || "Verified search cache") };
+  } catch {
+    return null;
+  }
+}
+
+async function writeVerifiedSearchCache(db, query, provider, results) {
+  if (!db || !Array.isArray(results) || !results.length) return false;
+  const verified = results.filter(item => item?.verificationStatus === "page_fetched_content_extracted" &&
+    /^https:\\/\\//i.test(String(item.url || ""))).slice(0, 5);
+  if (!verified.length) return false;
+  const now = new Date();
+  const expires = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  const key = searchCacheKey(query);
+  await db.batch([
+    db.prepare(`
+      INSERT INTO search_query_cache (query_key, results_json, provider, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(query_key) DO UPDATE SET
+        results_json = excluded.results_json,
+        provider = excluded.provider,
+        created_at = excluded.created_at,
+        expires_at = excluded.expires_at
+    `).bind(key, JSON.stringify(verified).slice(0, 30000), String(provider || "Live search").slice(0, 100), now.toISOString(), expires),
+    db.prepare("DELETE FROM search_query_cache WHERE expires_at <= ?").bind(now.toISOString()),
+    db.prepare("DELETE FROM search_query_cache WHERE query_key IN (SELECT query_key FROM search_query_cache ORDER BY created_at DESC LIMIT -1 OFFSET 5000)")
+  ]);
+  return true;
+}
+
 function metaValue(html, key) {
   const wanted = key.toLowerCase();
   const tags = String(html || "").match(/<meta\b[^>]*>/gi) || [];
@@ -561,6 +607,20 @@ export async function onRequestPost({ request, env }) {
   let provider = "";
 
   const currentNews = isCurrentNewsQuery(query);
+
+  // Reuse only recently verified non-news results. Current-news queries always
+  // go to live discovery and are never answered from this cache.
+  if (!currentNews && env.SEARCH_DB) {
+    const cached = await readVerifiedSearchCache(env.SEARCH_DB, query);
+    if (cached) return reply({
+      provider: "CreatorFlow verified cache",
+      sourceProvider: cached.provider,
+      results: cached.results,
+      checkedAt: new Date().toISOString(),
+      cached: true,
+      cacheTtlSeconds: 900
+    }, 200, origin);
+  }
 
   // Fast path for current news: the old sequential fallback chain spent too
   // long probing blocked engines before reaching GDELT/RSS, so the request timed out.
@@ -957,8 +1017,10 @@ export async function onRequestPost({ request, env }) {
     // Only publisher pages that passed content and date checks enter the
     // internal full-text index; external candidates are never indexed raw.
     if (env.SEARCH_DB) {
-      try { await storeVerifiedSearchResults(env.SEARCH_DB, results); }
-      catch { providerFailures.push("Verified results could not be added to the internal index."); }
+      try {
+        await storeVerifiedSearchResults(env.SEARCH_DB, results);
+        if (!currentNews) await writeVerifiedSearchCache(env.SEARCH_DB, query, provider, results);
+      } catch { providerFailures.push("Verified results could not be stored in the internal search layer."); }
     }
     return reply({
       provider,
