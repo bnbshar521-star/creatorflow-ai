@@ -181,32 +181,50 @@
     cloudWriteQueue = cloudWriteQueue.then(async () => {
       if (!authUser || !cloudReady) return;
       const ownerId = authUser.id;
-      if (projects.length) {
-        const rows = projects.map((project) => ({
+      const failures = [];
+
+      // Sync records independently: one oversized or invalid row must not block
+      // every other conversation/project from reaching the cloud.
+      for (const project of projects) {
+        const row = {
           id: project.id,
           user_id: ownerId,
           name: project.name,
           brief: project.brief || "",
-          created_at: new Date(project.createdAt || Date.now()).toISOString()
-        }));
-        const { error } = await supabaseClient.from("projects").upsert(rows, { onConflict: "id" });
-        if (error) throw error;
+          created_at: new Date(project.createdAt || Date.now()).toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        const { error } = await supabaseClient.from("projects").upsert(row, { onConflict: "id" });
+        if (error) failures.push("project " + String(project.name || project.id) + ": " + error.message);
       }
-      if (conversations.length) {
-        const rows = conversations.map((conv) => ({
+
+      for (const conv of conversations) {
+        const row = {
           id: conv.id,
           user_id: ownerId,
           project_id: conv.projectId || null,
           title: String(conv.title || "New conversation").slice(0, 200),
           messages: cleanMessagesForCloud(conv.messages),
-          created_at: new Date(conv.createdAt || Date.now()).toISOString()
-        }));
-        const { error } = await supabaseClient.from("conversations").upsert(rows, { onConflict: "id" });
-        if (error) throw error;
+          created_at: new Date(conv.createdAt || Date.now()).toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        const { error } = await supabaseClient.from("conversations").upsert(row, { onConflict: "id" });
+        if (error) failures.push("conversation " + String(conv.title || conv.id) + ": " + error.message);
+      }
+
+      if (failures.length) {
+        console.error("CreatorFlow cloud sync failed:", failures);
+        showCloudStatus((settings.lang === "ar" ? "تعذرت مزامنة بعض البيانات: " : "Some data could not sync: ") + failures.slice(0, 2).join(" | "));
+      } else {
+        const status = el("cloudStatus");
+        if (status) {
+          status.textContent = "";
+          status.classList.add("hidden");
+        }
       }
     }).catch((error) => {
-      console.error("CreatorFlow cloud sync failed:", error);
-      showCloudStatus(settings.lang === "ar" ? "تعذرت مزامنة بعض التغييرات. سنحاول مجدداً عند التعديل التالي." : "Some changes could not sync. They remain on this device; try again after reconnecting.");
+      console.error("CreatorFlow cloud sync queue failed:", error);
+      showCloudStatus((settings.lang === "ar" ? "تعذرت المزامنة: " : "Sync failed: ") + (error?.message || "Unknown error"));
     });
   }
 
@@ -335,6 +353,8 @@
       }
 
       cloudReady = true;
+      // Retry any device-local changes that could not upload during initial hydration.
+      queueCloudSync();
       try {
         updateAccountMenu(user);
         applyI18n();
@@ -1893,6 +1913,10 @@
   }
 
   // ---------- Init ----------
+
+  window.addEventListener("online", () => {
+    if (authUser && cloudReady) queueCloudSync();
+  });
 
   async function init() {
     const authMessage = el("authMessage");
