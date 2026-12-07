@@ -254,11 +254,12 @@ async function searchGdeltNews(query) {
   url.searchParams.set("query", query);
   url.searchParams.set("mode", "ArtList");
   url.searchParams.set("format", "json");
-  url.searchParams.set("maxrecords", "20");
+  url.searchParams.set("maxrecords", "10");
+  url.searchParams.set("timespan", "7d");
   url.searchParams.set("sort", "HybridRel");
   const response = await fetch(url, {
     headers: { "Accept": "application/json", "User-Agent": "CreatorFlowResearch/1.0" },
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(8000)
   });
   if (!response.ok) throw new Error("GDELT returned HTTP " + response.status);
   const data = await response.json().catch(() => ({}));
@@ -376,9 +377,14 @@ function safeResearchUrl(raw) {
   return url;
 }
 
-async function fetchVerifiedResearchPage(rawUrl) {
+function recordVerificationDiagnostic(diagnostics, key) {
+  if (!diagnostics) return;
+  diagnostics[key] = (diagnostics[key] || 0) + 1;
+}
+
+async function fetchVerifiedResearchPage(rawUrl, diagnostics = null) {
   let url = safeResearchUrl(rawUrl);
-  if (!url) return null;
+  if (!url) { recordVerificationDiagnostic(diagnostics, "unsafe_url"); return null; }
   for (let redirects = 0; redirects <= 4; redirects += 1) {
     const response = await fetch(url.href, {
       redirect: "manual",
@@ -387,27 +393,30 @@ async function fetchVerifiedResearchPage(rawUrl) {
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
-      if (!location || redirects === 4) return null;
+      if (!location || redirects === 4) { recordVerificationDiagnostic(diagnostics, "redirect_rejected"); return null; }
       let next;
-      try { next = new URL(location, url); } catch { return null; }
+      try { next = new URL(location, url); } catch { recordVerificationDiagnostic(diagnostics, "invalid_redirect"); return null; }
       url = safeResearchUrl(next.href);
-      if (!url) return null;
+      if (!url) { recordVerificationDiagnostic(diagnostics, "unsafe_redirect"); return null; }
       continue;
     }
-    if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) return null;
+    if (!response.ok) { recordVerificationDiagnostic(diagnostics, "publisher_http_error"); return null; }
+    if (!/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) { recordVerificationDiagnostic(diagnostics, "non_html_response"); return null; }
     const finalUrl = safeResearchUrl(response.url || url.href);
-    if (!finalUrl) return null;
+    if (!finalUrl) { recordVerificationDiagnostic(diagnostics, "unsafe_final_url"); return null; }
+    recordVerificationDiagnostic(diagnostics, "publisher_pages_fetched");
     return { response, finalUrl };
   }
+  recordVerificationDiagnostic(diagnostics, "redirect_limit");
   return null;
 }
 
-async function verifySearchResults(items, query) {
+async function verifySearchResults(items, query, diagnostics = null) {
   const currentNews = isCurrentNewsQuery(query);
   const now = Date.now();
   const checked = await Promise.all((items || []).slice(0, 8).map(async (item) => {
     try {
-      const fetched = await fetchVerifiedResearchPage(item.url);
+      const fetched = await fetchVerifiedResearchPage(item.url, diagnostics);
       if (!fetched) return null;
       const { response, finalUrl } = fetched;
       const html = (await response.text()).slice(0, 1200000);
@@ -416,11 +425,14 @@ async function verifySearchResults(items, query) {
       // with the dated search-provider snippet, while still fetching the source URL.
       const providerSnippet = stripHtml(item.content || "");
       const content = pageContent.length >= 160 ? pageContent : [pageContent, providerSnippet].filter(Boolean).join(" ");
-      // Some publishers render most article text client-side. A successfully fetched HTML page plus a meaningful provider snippet and a valid publication date is still useful evidence; reject only near-empty material.\n      if (content.length < 60) return null;
+      // Some publishers render most article text client-side. A successfully fetched HTML page plus a meaningful provider snippet and a valid publication date is still useful evidence; reject only near-empty material.\n      if (content.length < 60) { recordVerificationDiagnostic(diagnostics, "content_too_short"); return null; }
       const publishedDate = articleDate(html) || String(item.publishedDate || "");
       const publishedTime = Date.parse(publishedDate);
-      if (currentNews && (!Number.isFinite(publishedTime) || publishedTime > now + 86400000 || now - publishedTime > 30 * 86400000)) return null;
+      if (currentNews && !Number.isFinite(publishedTime)) { recordVerificationDiagnostic(diagnostics, "publication_date_missing"); return null; }
+      if (currentNews && publishedTime > now + 86400000) { recordVerificationDiagnostic(diagnostics, "publication_date_in_future"); return null; }
+      if (currentNews && now - publishedTime > 30 * 86400000) { recordVerificationDiagnostic(diagnostics, "publication_date_too_old"); return null; }
       const title = metaValue(html, "og:title") || (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || item.title);
+      recordVerificationDiagnostic(diagnostics, "verified_sources");
       return {
         title: stripHtml(title).slice(0, 240),
         url: finalUrl.href,
@@ -429,7 +441,10 @@ async function verifySearchResults(items, query) {
         fetchedAt: new Date(now).toISOString(),
         verificationStatus: "page_fetched_content_extracted"
       };
-    } catch { return null; }
+    } catch {
+      recordVerificationDiagnostic(diagnostics, "publisher_fetch_timeout_or_error");
+      return null;
+    }
   }));
   return checked.filter(Boolean);
 }
@@ -588,12 +603,13 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  let results = await verifySearchResults(candidates, query);
+  const verificationDiagnostics = {};
+  let results = await verifySearchResults(candidates, query, verificationDiagnostics);
   // If the first provider's links cannot be opened or verified, try independent live sources.
   if (!results.length && provider !== "DuckDuckGo") {
     try {
       const fallbackCandidates = await searchDuckDuckGo(query);
-      const fallbackResults = await verifySearchResults(fallbackCandidates, query);
+      const fallbackResults = await verifySearchResults(fallbackCandidates, query, verificationDiagnostics);
       if (fallbackResults.length) {
         candidates = fallbackCandidates;
         results = fallbackResults;
@@ -607,7 +623,7 @@ export async function onRequestPost({ request, env }) {
     const htmlSearch = await searchHtmlFallbacks(query);
     providerFailures.push(...htmlSearch.failures);
     if (htmlSearch.successful) {
-      const htmlResults = await verifySearchResults(htmlSearch.successful.results, query);
+      const htmlResults = await verifySearchResults(htmlSearch.successful.results, query, verificationDiagnostics);
       if (htmlResults.length) {
         candidates = htmlSearch.successful.results;
         results = htmlResults;
@@ -623,7 +639,7 @@ export async function onRequestPost({ request, env }) {
   if (!results.length && currentNews) {
     try {
       const gdeltCandidates = await searchGdeltNews(query);
-      const gdeltResults = await verifySearchResults(gdeltCandidates, query);
+      const gdeltResults = await verifySearchResults(gdeltCandidates, query, verificationDiagnostics);
       if (gdeltResults.length) {
         candidates = gdeltCandidates;
         results = gdeltResults;
@@ -639,7 +655,7 @@ export async function onRequestPost({ request, env }) {
   if (!results.length) {
     try {
       const rssCandidates = await searchGoogleNewsRss(query);
-      const rssResults = await verifySearchResults(rssCandidates, query);
+      const rssResults = await verifySearchResults(rssCandidates, query, verificationDiagnostics);
       if (rssResults.length) {
         candidates = rssCandidates;
         results = rssResults;
@@ -652,7 +668,7 @@ export async function onRequestPost({ request, env }) {
   if (!results.length) {
     try {
       const bingCandidates = await searchBingNewsRss(query);
-      const bingResults = await verifySearchResults(bingCandidates, query);
+      const bingResults = await verifySearchResults(bingCandidates, query, verificationDiagnostics);
       if (bingResults.length) {
         candidates = bingCandidates;
         results = bingResults;
@@ -676,7 +692,8 @@ export async function onRequestPost({ request, env }) {
     code: "NO_VERIFIED_SOURCES",
     provider: provider || "none",
     provider_failures: providerFailures.slice(0, 12),
-    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "GDELT News API", "Google News RSS", "Bing News RSS"],
+    verification_diagnostics: verificationDiagnostics,
+    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "GDELT News API (7-day window)", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
 }
