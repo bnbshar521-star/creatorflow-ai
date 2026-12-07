@@ -617,7 +617,8 @@ export async function onRequestPost({ request, env }) {
     error: "No source pages passed content and date verification. No unverified results are being presented.",
     code: "NO_VERIFIED_SOURCES",
     provider: provider || "none",
-    provider_failures: providerFailures.slice(0, 12),\n    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "Google News RSS", "Bing News RSS"],
+    provider_failures: providerFailures.slice(0, 12),
+    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
 }
