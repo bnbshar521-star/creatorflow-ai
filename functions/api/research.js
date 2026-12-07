@@ -86,11 +86,11 @@ function parseDuckDuckGo(html) {
   const results = [];
   const source = String(html || "");
   // Attribute order and wrapper markup vary; inspect result anchors directly.
-  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  const anchors = source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi);
   for (const match of anchors) {
     const attrs = match[1] || "";
-    if (!/\\bclass\\s*=\\s*["'][^"']*result__a[^"']*["']/i.test(attrs)) continue;
-    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!/\bclass\s*=\s*["'][^"']*result__a[^"']*["']/i.test(attrs)) continue;
+    const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href) continue;
     let url = decodeHtml(href);
     try {
@@ -310,7 +310,7 @@ export async function onRequestPost({ request, env }) {
   // Prefer a configured self-hosted SearXNG provider before the keyless fallback.
   if (!candidates.length && env.SEARXNG_BASE_URL) {
     try {
-      const base = String(env.SEARXNG_BASE_URL).replace(/\\/+$/, "");
+      const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
       const url = new URL(base + "/search");
       url.searchParams.set("format", "json");
       url.searchParams.set("q", query);
