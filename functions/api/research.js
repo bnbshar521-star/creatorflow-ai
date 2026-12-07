@@ -259,7 +259,7 @@ async function searchGdeltNews(query) {
   url.searchParams.set("sort", "HybridRel");
   const response = await fetch(url, {
     headers: { "Accept": "application/json", "User-Agent": "CreatorFlowResearch/1.0" },
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(15000)
   });
   if (!response.ok) throw new Error("GDELT returned HTTP " + response.status);
   const data = await response.json().catch(() => ({}));
@@ -283,7 +283,7 @@ async function searchBingNewsRss(query) {
     headers: { "Accept": "application/rss+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)" },
     signal: AbortSignal.timeout(10000)
   });
-  if (!response.ok) throw new Error("Bing News RSS returned an error.");
+  if (!response.ok) throw new Error("Bing News RSS returned HTTP " + response.status + ".");
   const results = parseGoogleNewsRss(await response.text());
   if (!results.length) throw new Error("Bing News RSS returned no dated results.");
   return results;
@@ -299,7 +299,7 @@ async function searchGoogleNewsRss(query) {
     headers: { "Accept": "application/rss+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)" },
     signal: AbortSignal.timeout(12000)
   });
-  if (!response.ok) throw new Error("Google News RSS returned an error.");
+  if (!response.ok) throw new Error("Google News RSS returned HTTP " + response.status + ".");
   const results = parseGoogleNewsRss(await response.text());
   if (!results.length) throw new Error("Google News RSS returned no dated results.");
   return results;
