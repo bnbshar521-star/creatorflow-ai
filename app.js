@@ -1142,7 +1142,7 @@
 
   function requiresLiveResearch(query) {
     const text = String(query || "");
-    return /\\b(latest|today|current|recent|breaking|news|this week|yesterday|2026|2025)\\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|خبر|الأخبار|الأنباء|هذا الأسبوع|الأسبوع الحالي|الآن|حالياً|مستجدات/i.test(text);
+    return /\b(latest|today|current|recent|breaking|news|this week|yesterday|2026|2025)\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|خبر|الأخبار|الأنباء|هذا الأسبوع|الأسبوع الحالي|الآن|حالياً|مستجدات/i.test(text);
   }
 
   async function searchWeb(query) {
