@@ -458,15 +458,7 @@ async function writeVerifiedSearchCache(db, query, provider, results) {
   const expires = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
   const key = searchCacheKey(query);
   await db.batch([
-    db.prepare(\`
-      INSERT INTO search_query_cache (query_key, results_json, provider, created_at, expires_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(query_key) DO UPDATE SET
-        results_json = excluded.results_json,
-        provider = excluded.provider,
-        created_at = excluded.created_at,
-        expires_at = excluded.expires_at
-    \`).bind(key, JSON.stringify(verified).slice(0, 30000), String(provider || "Live search").slice(0, 100), now.toISOString(), expires),
+    db.prepare("INSERT INTO search_query_cache (query_key, results_json, provider, created_at, expires_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(query_key) DO UPDATE SET results_json = excluded.results_json, provider = excluded.provider, created_at = excluded.created_at, expires_at = excluded.expires_at").bind(key, JSON.stringify(verified).slice(0, 30000), String(provider || "Live search").slice(0, 100), now.toISOString(), expires),
     db.prepare("DELETE FROM search_query_cache WHERE expires_at <= ?").bind(now.toISOString()),
     db.prepare("DELETE FROM search_query_cache WHERE query_key IN (SELECT query_key FROM search_query_cache ORDER BY created_at DESC LIMIT -1 OFFSET 5000)")
   ]);
