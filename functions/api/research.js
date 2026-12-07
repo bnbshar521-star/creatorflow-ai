@@ -577,6 +577,23 @@ export async function onRequestPost({ request, env }) {
       }
     } catch { providerFailures.push("DuckDuckGo fallback could not return verifiable pages."); }
   }
+  // If DuckDuckGo produced candidate links but every page failed verification,
+  // do not stop there: try independent HTML search providers as a second-stage fallback.
+  if (!results.length) {
+    const htmlSearch = await searchHtmlFallbacks(query);
+    providerFailures.push(...htmlSearch.failures);
+    if (htmlSearch.successful) {
+      const htmlResults = await verifySearchResults(htmlSearch.successful.results, query);
+      if (htmlResults.length) {
+        candidates = htmlSearch.successful.results;
+        results = htmlResults;
+        provider = htmlSearch.successful.name;
+      } else {
+        providerFailures.push(htmlSearch.successful.name + " returned candidate pages, but none passed content/date verification.");
+      }
+    }
+  }
+
   // Google News RSS supplies dated article links when ordinary web-search HTML is blocked.
   if (!results.length) {
     try {
