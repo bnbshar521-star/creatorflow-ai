@@ -165,10 +165,10 @@ async function searchDuckDuckGo(query) {
 function parseHtmlSearchResults(html, baseUrl) {
   const results = [];
   const source = String(html || "");
-  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  const anchors = source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi);
   for (const match of anchors) {
     const attrs = match[1] || "";
-    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href) continue;
     let url;
     try {
@@ -179,13 +179,13 @@ function parseHtmlSearchResults(html, baseUrl) {
     } catch { continue; }
     if (!["http:", "https:"].includes(url.protocol)) continue;
     const host = url.hostname.toLowerCase();
-    if (/^(www\\.)?(bing\\.com|search\\.brave\\.com|mojeek\\.com|google\\.com|yahoo\\.com)$/.test(host)) continue;
-    if (/\\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\\?)/i.test(url.pathname)) continue;
+    if (/^(www\.)?(bing\.com|search\.brave\.com|mojeek\.com|google\.com|yahoo\.com)$/.test(host)) continue;
+    if (/\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\?)/i.test(url.pathname)) continue;
     const title = stripHtml(match[2]).slice(0, 240);
     if (title.length < 8 || results.some(item => item.url === url.href)) continue;
     const parentStart = Math.max(0, match.index - 500);
     const parent = source.slice(parentStart, Math.min(source.length, match.index + match[0].length + 1200));
-    const snippetMatch = parent.match(/<(?:p|div)\\b[^>]*class\\s*=\\s*["'][^"']*(?:snippet|caption|description|content)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i);
+    const snippetMatch = parent.match(/<(?:p|div)\b[^>]*class\s*=\s*["'][^"']*(?:snippet|caption|description|content)[^"']*["'][^>]*>([\s\S]*?)<\/(?:p|div)>/i);
     results.push({ title, url: url.href, content: stripHtml(snippetMatch?.[1] || "").slice(0, 1200), publishedDate: "" });
     if (results.length >= 8) break;
   }
@@ -210,7 +210,7 @@ async function searchHtmlFallbacks(query) {
         },
         signal: AbortSignal.timeout(6500)
       });
-      if (!response.ok || !/text\\/html|application\\/xhtml/i.test(response.headers.get("content-type") || "")) {
+      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
         throw new Error("HTTP " + response.status);
       }
       const found = parseHtmlSearchResults(await response.text(), provider.base);
