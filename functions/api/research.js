@@ -249,9 +249,19 @@ function parseGoogleNewsRss(xml) {
   }
   return results;
 }
+function normalizeNewsDiscoveryQuery(query) {
+  const cleaned = String(query || "")
+    .replace(/\\b(?:what|are|the|about|please|tell|me|find|show|give|latest|newest|current|recent|breaking|news|today|yesterday|this week|this month|2026)\\b/gi, " ")
+    .replace(/ما|هي|هو|عن|من|في|اليوم|أحدث|آخر|اخر|أخبار|اخبار|حديث|حالي|الجديدة|جديد/g, " ")
+    .replace(/[?!،,.؛:]+/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  return cleaned.split(" ").filter((term) => term.length > 1).slice(0, 8).join(" ") || String(query || "").slice(0, 160);
+}
+
 async function searchGdeltNews(query) {
   const url = new URL("https://api.gdeltproject.org/api/v2/doc/doc");
-  url.searchParams.set("query", query);
+  url.searchParams.set("query", normalizeNewsDiscoveryQuery(query));
   url.searchParams.set("mode", "ArtList");
   url.searchParams.set("format", "json");
   url.searchParams.set("maxrecords", "10");
