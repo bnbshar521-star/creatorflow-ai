@@ -115,7 +115,7 @@ function parseDuckDuckGo(html) {
   const anchors = source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi);
   for (const match of anchors) {
     const attrs = match[1] || "";
-    if (!/\bclass\s*=\s*["'][^"']*result__a[^"']*["']/i.test(attrs)) continue;
+    if (!/\bclass\s*=\s*["'][^"']*(?:result__a|result-link)[^"']*["']/i.test(attrs)) continue;
     const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href) continue;
     let url = decodeHtml(href);
@@ -133,21 +133,32 @@ function parseDuckDuckGo(html) {
   return results;
 }
 async function searchDuckDuckGo(query) {
-  const url = new URL("https://html.duckduckgo.com/html/");
-  url.searchParams.set("q", query);
-  const response = await fetch(url, {
-    headers: {
-      "Accept": "text/html,application/xhtml+xml",
-      "Accept-Language": "en-US,en;q=0.9",
-      "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)"
-    },
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!response.ok) throw new Error("DuckDuckGo returned an error.");
-  const html = await response.text();
-  const results = parseDuckDuckGo(html);
-  if (!results.length) throw new Error("DuckDuckGo returned no usable results.");
-  return results;
+  const endpoints = [
+    "https://html.duckduckgo.com/html/",
+    "https://lite.duckduckgo.com/lite/"
+  ];
+  const failures = [];
+  for (const endpoint of endpoints) {
+    try {
+      const url = new URL(endpoint);
+      url.searchParams.set("q", query);
+      const response = await fetch(url, {
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9",
+          "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)"
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const results = parseDuckDuckGo(await response.text());
+      if (results.length) return results;
+      failures.push(endpoint + " returned no usable results");
+    } catch (error) {
+      failures.push(endpoint + ": " + String(error?.message || error));
+    }
+  }
+  throw new Error(failures.join("; ") || "DuckDuckGo returned no usable results.");
 }
 
 function parseGoogleNewsRss(xml) {
@@ -173,6 +184,21 @@ function parseGoogleNewsRss(xml) {
   }
   return results;
 }
+async function searchBingNewsRss(query) {
+  const url = new URL("https://www.bing.com/news/search");
+  url.searchParams.set("q", query);
+  url.searchParams.set("format", "rss");
+  url.searchParams.set("setlang", "en-US");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/rss+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)" },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error("Bing News RSS returned an error.");
+  const results = parseGoogleNewsRss(await response.text());
+  if (!results.length) throw new Error("Bing News RSS returned no dated results.");
+  return results;
+}
+
 async function searchGoogleNewsRss(query) {
   const url = new URL("https://news.google.com/rss/search");
   url.searchParams.set("q", query);
@@ -489,6 +515,19 @@ export async function onRequestPost({ request, env }) {
         providerFailures.push("Google News RSS returned links, but none passed article verification.");
       }
     } catch { providerFailures.push("Google News RSS could not return usable dated results."); }
+  }
+  if (!results.length) {
+    try {
+      const bingCandidates = await searchBingNewsRss(query);
+      const bingResults = await verifySearchResults(bingCandidates, query);
+      if (bingResults.length) {
+        candidates = bingCandidates;
+        results = bingResults;
+        provider = "Bing News RSS";
+      } else {
+        providerFailures.push("Bing News RSS returned links, but none passed article verification.");
+      }
+    } catch { providerFailures.push("Bing News RSS could not return usable dated results."); }
   }
   if (results.length) {
     return reply({
