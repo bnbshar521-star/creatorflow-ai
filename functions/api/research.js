@@ -312,17 +312,24 @@ async function searchPublisherRss(query) {
     return items.map((item) => ({ ...item, provider: feed.name }));
   }));
   const results = [];
+  const failures = [];
   const seen = new Set();
   const relevant = /\b(ai|artificial intelligence|machine learning|deep learning|generative|chatgpt|openai|anthropic|google deepmind|gemini|llm|robotics|technology|tech)\b/i;
-  for (const response of responses) {
-    if (response.status !== "fulfilled") continue;
+  for (let index = 0; index < responses.length; index += 1) {
+    const response = responses[index];
+    if (response.status !== "fulfilled") {
+      failures.push(feeds[index].name + ": " + String(response.reason?.message || response.reason || "unavailable"));
+      continue;
+    }
     for (const item of response.value) {
       if (!relevant.test(item.title + " " + item.content) || seen.has(item.url)) continue;
       seen.add(item.url);
       results.push(item);
     }
   }
-  return results.sort((a, b) => Date.parse(b.publishedDate) - Date.parse(a.publishedDate)).slice(0, 10);
+  const sorted = results.sort((a, b) => Date.parse(b.publishedDate) - Date.parse(a.publishedDate)).slice(0, 10);
+  if (!sorted.length) throw new Error(failures.join("; ") || "Publisher RSS feeds returned no relevant AI/technology articles.");
+  return sorted;
 }
 
 async function searchBingNewsRss(query) {
