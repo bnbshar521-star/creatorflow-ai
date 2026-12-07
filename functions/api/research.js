@@ -270,8 +270,12 @@ async function verifySearchResults(items, query) {
       if (!fetched) return null;
       const { response, finalUrl } = fetched;
       const html = (await response.text()).slice(0, 1200000);
-      const content = articleText(html);
-      if (content.length < 280) return null;
+      const pageContent = articleText(html);
+      // Publisher pages may be script-rendered; supplement short extracted text
+      // with the dated search-provider snippet, while still fetching the source URL.
+      const providerSnippet = stripHtml(item.content || "");
+      const content = pageContent.length >= 160 ? pageContent : [pageContent, providerSnippet].filter(Boolean).join(" ");
+      if (content.length < 160) return null;
       const publishedDate = articleDate(html) || String(item.publishedDate || "");
       const publishedTime = Date.parse(publishedDate);
       if (currentNews && (!Number.isFinite(publishedTime) || publishedTime > now + 86400000 || now - publishedTime > 30 * 86400000)) return null;
