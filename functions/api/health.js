@@ -44,6 +44,21 @@ export async function onRequestGet({ request, env }) {
     }
   }
 
+  let searchSourceMetrics = null;
+  let latestIngestion = null;
+  if (env.SEARCH_DB) {
+    try {
+      searchSourceMetrics = await env.SEARCH_DB.prepare(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled FROM search_sources"
+      ).first();
+      latestIngestion = await env.SEARCH_DB.prepare(
+        "SELECT scheduled_at, sources_checked, documents_indexed, created_at FROM search_ingestion_runs ORDER BY id DESC LIMIT 1"
+      ).first();
+    } catch {
+      // Older databases may not yet have the scheduled-ingestion tables.
+    }
+  }
+
   const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
@@ -65,6 +80,16 @@ export async function onRequestGet({ request, env }) {
     status,
     checks,
     search_index_documents: searchIndexDocuments,
+    search_sources: searchSourceMetrics ? {
+      total: Number(searchSourceMetrics.total) || 0,
+      enabled: Number(searchSourceMetrics.enabled) || 0
+    } : null,
+    latest_search_ingestion: latestIngestion ? {
+      scheduled_at: latestIngestion.scheduled_at,
+      sources_checked: Number(latestIngestion.sources_checked) || 0,
+      documents_indexed: Number(latestIngestion.documents_indexed) || 0,
+      created_at: latestIngestion.created_at
+    } : null,
     missing,
     checked_at: new Date().toISOString()
   }, 200, origin);
