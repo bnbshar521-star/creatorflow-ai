@@ -84,25 +84,25 @@ function stripHtml(value) {
 }
 function parseDuckDuckGo(html) {
   const results = [];
-  const blocks = String(html || "").split(/class=["']result__body["']/i).slice(1);
-  for (const block of blocks) {
-    const anchor = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)a>/i);
-    if (!anchor) continue;
-    let url = decodeHtml(anchor[1]);
+  const source = String(html || "");
+  // Attribute order and wrapper markup vary; inspect result anchors directly.
+  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  for (const match of anchors) {
+    const attrs = match[1] || "";
+    if (!/\\bclass\\s*=\\s*["'][^"']*result__a[^"']*["']/i.test(attrs)) continue;
+    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let url = decodeHtml(href);
     try {
       const parsed = new URL(url, "https://duckduckgo.com");
       url = parsed.searchParams.get("uddg") || parsed.href;
       url = decodeURIComponent(url);
       if (!["http:", "https:"].includes(new URL(url).protocol)) continue;
     } catch { continue; }
-    const snippetMatch = block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)>/i);
-    results.push({
-      title: stripHtml(anchor[2]).slice(0, 240),
-      url,
-      content: stripHtml(snippetMatch?.[1] || "").slice(0, 1400),
-      publishedDate: ""
-    });
-    if (results.length >= 5) break;
+    const title = stripHtml(match[2]).slice(0, 240);
+    if (!title || results.some((item) => item.url === url)) continue;
+    results.push({ title, url, content: "", publishedDate: "" });
+    if (results.length >= 8) break;
   }
   return results;
 }
@@ -266,9 +266,11 @@ export async function onRequestPost({ request, env }) {
   let candidates = [];
   let provider = "";
 
-  // Prefer CreatorFlow's own indexed pages for discovery, but always fetch and
-  // verify each page again before presenting it as evidence.
-  if (env.SEARCH_DB) {
+  const currentNews = isCurrentNewsQuery(query);
+
+  // A local documentation index is not a live news provider. Do not let
+  // stale indexed documents suppress live search for current-news requests.
+  if (!currentNews && env.SEARCH_DB) {
     try {
       candidates = await searchOwnIndex(env.SEARCH_DB, query);
       if (candidates.length) provider = "CreatorFlow D1 index";
@@ -305,21 +307,23 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
-  if (!candidates.length) {
-    try { candidates = await searchDuckDuckGo(query); provider = "DuckDuckGo"; }
-    catch { providerFailures.push("DuckDuckGo could not return usable results."); }
-  }
-
+  // Prefer a configured self-hosted SearXNG provider before the keyless fallback.
   if (!candidates.length && env.SEARXNG_BASE_URL) {
     try {
-            const base = String(env.SEARXNG_BASE_URL).replace(/\/+$/, "");
+      const base = String(env.SEARXNG_BASE_URL).replace(/\\/+$/, "");
       const url = new URL(base + "/search");
-      url.searchParams.set("format", "json"); url.searchParams.set("q", query);
+      url.searchParams.set("format", "json");
+      url.searchParams.set("q", query);
       const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
       const data = await response.json().catch(() => ({}));
       if (response.ok) { candidates = normalizeSearxResults(data.results); provider = "Self-hosted SearXNG"; }
       else providerFailures.push("SearXNG search failed.");
     } catch { providerFailures.push("SearXNG could not be reached."); }
+  }
+
+  if (!candidates.length) {
+    try { candidates = await searchDuckDuckGo(query); provider = "DuckDuckGo"; }
+    catch { providerFailures.push("DuckDuckGo could not return usable results."); }
   }
 
   let results = await verifySearchResults(candidates, query);
