@@ -59,6 +59,31 @@ function normalizeSearxResults(items) {
     publishedDate: String(item.publishedDate || item.published_date || "").slice(0, 80)
   })).filter((item) => /^https?:\/\//i.test(item.url));
 }
+
+function parseSearxHtml(html) {
+  const results = [];
+  const source = String(html || "");
+  // SearXNG's normal HTML result cards work even when an instance disables JSON.
+  const cards = source.matchAll(/<(?:article|div)\\b([^>]*\\bclass\\s*=\\s*["'][^"']*\\bresult\\b[^"']*["'][^>]*)>([\\s\\S]*?)(?=<\\/(?:article|div)>)/gi);
+  for (const card of cards) {
+    const block = card[2] || "";
+    const link = block.match(/<h[1-6]\\b[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)<\\/a>[\\s\\S]*?<\\/h[1-6]>/i) ||
+      block.match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+    if (!link) continue;
+    const href = link[1].match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let url;
+    try { url = new URL(decodeHtml(href), "https://searx.space"); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol)) continue;
+    const title = stripHtml(link[2]).slice(0, 240);
+    if (!title || results.some((item) => item.url === url.href)) continue;
+    const snippet = block.match(/<(?:p|div)\\b[^>]*class\\s*=\\s*["'][^"']*(?:content|result-content)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i)?.[1] || "";
+    const date = block.match(/<time\\b[^>]*datetime\\s*=\\s*["']([^"']+)["']/i)?.[1] || "";
+    results.push({ title, url: url.href, content: stripHtml(snippet).slice(0, 1400), publishedDate: date });
+    if (results.length >= 8) break;
+  }
+  return results;
+}
 function normalizeTavilyResults(items) {
   return (Array.isArray(items) ? items : []).slice(0, 5).map((item) => ({
     title: String(item.title || "Untitled source").slice(0, 240),
@@ -399,9 +424,23 @@ export async function onRequestPost({ request, env }) {
           headers: { Accept: "application/json" },
           signal: AbortSignal.timeout(5000)
         });
-        if (!response.ok) return null;
-        const data = await response.json().catch(() => ({}));
-        const found = normalizeSearxResults(data.results);
+        if (response.ok) {
+          const contentType = response.headers.get("content-type") || "";
+          if (contentType.includes("json")) {
+            const data = await response.json().catch(() => ({}));
+            const found = normalizeSearxResults(data.results);
+            if (found.length) return { base, results: found };
+          }
+        }
+        // Retry the same instance using ordinary HTML; many public instances disable JSON.
+        const htmlUrl = new URL(base + "/search");
+        htmlUrl.searchParams.set("q", query);
+        const htmlResponse = await fetch(htmlUrl, {
+          headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)" },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!htmlResponse.ok || !/text\\/html|application\\/xhtml/i.test(htmlResponse.headers.get("content-type") || "")) return null;
+        const found = parseSearxHtml(await htmlResponse.text());
         return found.length ? { base, results: found } : null;
       } catch {
         return null;
