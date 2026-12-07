@@ -1039,19 +1039,28 @@
     setSending(true);
     try {
       let researchContext = "";
-      if (webSearchToggle?.checked) {
+      const liveResearchRequired = webSearchToggle?.checked || requiresLiveResearch(promptText);
+      let researchUnavailable = false;
+      if (liveResearchRequired) {
         try {
           researchContext = await searchWeb(promptText);
-        } catch (searchError) {
-          researchContext = "LIVE WEB SEARCH STATUS: unavailable for this request. Do not claim to have browsed or cite sources. Answer using available knowledge, clearly flag any current facts that cannot be verified, and continue helping the user.";
           userMessage.researchContext = researchContext;
+        } catch (searchError) {
+          researchUnavailable = true;
+          const message = settings.lang === "ar"
+            ? "ما قدرت أتحقق من مصادر حديثة وموثوقة لهذا الطلب. لذلك لن أقدّم أخباراً أو تواريخ على أنها مؤكدة. جرّب البحث لاحقاً."
+            : "I couldn't verify recent, reliable sources for this request, so I won't present news or dates as confirmed. Please try the search again later.";
+          pendingMsg.content = message;
+          pendingMsg.error = true;
         }
       }
-      const reply = await callModel(conv.messages.slice(0, -1), researchContext, (partial) => {
-        pendingMsg.content = partial;
-        updateStreamingBubble(conv, pendingMsg);
-      });
-      pendingMsg.content = reply;
+      if (!researchUnavailable) {
+        const reply = await callModel(conv.messages.slice(0, -1), researchContext, (partial) => {
+          pendingMsg.content = partial;
+          updateStreamingBubble(conv, pendingMsg);
+        });
+        pendingMsg.content = reply;
+      }
       pendingMsg.videoPlan = callModel.lastVideoPlan || null;
       pendingMsg.pending = false;
     } catch (err) {
@@ -1129,6 +1138,11 @@
     stopBtn.classList.toggle("hidden", !isSending);
     sendBtn.disabled = isSending;
     promptInput.disabled = isSending;
+  }
+
+  function requiresLiveResearch(query) {
+    const text = String(query || "");
+    return /\\b(latest|today|current|recent|breaking|news|this week|yesterday|2026|2025)\\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|خبر|الأخبار|الأنباء|هذا الأسبوع|الأسبوع الحالي|الآن|حالياً|مستجدات/i.test(text);
   }
 
   async function searchWeb(query) {
