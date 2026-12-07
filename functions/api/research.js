@@ -423,7 +423,12 @@ async function storeVerifiedSearchResults(db, items) {
 }
 
 function searchCacheKey(query) {
-  return String(query || "").toLowerCase().replace(/\\s+/g, " ").trim().slice(0, 400);
+  return String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean).join(" ").slice(0, 400);
+}
+
+function isCachedHttpsUrl(value) {
+  try { return new URL(String(value || "")).protocol === "https:"; }
+  catch { return false; }
 }
 
 async function readVerifiedSearchCache(db, query) {
@@ -437,7 +442,7 @@ async function readVerifiedSearchCache(db, query) {
     if (!row?.results_json) return null;
     const results = JSON.parse(row.results_json);
     if (!Array.isArray(results) || !results.length ||
-        results.some(item => item?.verificationStatus !== "page_fetched_content_extracted" || !/^https:\\/\\//i.test(String(item.url || "")))) return null;
+        results.some(item => item?.verificationStatus !== "page_fetched_content_extracted" || !isCachedHttpsUrl(item.url))) return null;
     return { results, provider: String(row.provider || "Verified search cache") };
   } catch {
     return null;
@@ -447,13 +452,13 @@ async function readVerifiedSearchCache(db, query) {
 async function writeVerifiedSearchCache(db, query, provider, results) {
   if (!db || !Array.isArray(results) || !results.length) return false;
   const verified = results.filter(item => item?.verificationStatus === "page_fetched_content_extracted" &&
-    /^https:\\/\\//i.test(String(item.url || ""))).slice(0, 5);
+    isCachedHttpsUrl(item.url)).slice(0, 5);
   if (!verified.length) return false;
   const now = new Date();
   const expires = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
   const key = searchCacheKey(query);
   await db.batch([
-    db.prepare(`
+    db.prepare(\`
       INSERT INTO search_query_cache (query_key, results_json, provider, created_at, expires_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(query_key) DO UPDATE SET
@@ -461,7 +466,7 @@ async function writeVerifiedSearchCache(db, query, provider, results) {
         provider = excluded.provider,
         created_at = excluded.created_at,
         expires_at = excluded.expires_at
-    `).bind(key, JSON.stringify(verified).slice(0, 30000), String(provider || "Live search").slice(0, 100), now.toISOString(), expires),
+    \`).bind(key, JSON.stringify(verified).slice(0, 30000), String(provider || "Live search").slice(0, 100), now.toISOString(), expires),
     db.prepare("DELETE FROM search_query_cache WHERE expires_at <= ?").bind(now.toISOString()),
     db.prepare("DELETE FROM search_query_cache WHERE query_key IN (SELECT query_key FROM search_query_cache ORDER BY created_at DESC LIMIT -1 OFFSET 5000)")
   ]);
