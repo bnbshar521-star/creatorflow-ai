@@ -350,41 +350,71 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
-  // Rotate through configured self-hosted SearXNG instances.
-  // Set SEARXNG_BASE_URLS to comma/newline-separated instance URLs.
-  // Keep SEARXNG_BASE_URL compatible with existing deployments.
+  // Use configured SearXNG endpoints first, then discover healthy public
+  // instances from the community-maintained searx.space registry.
+  // Queries sent to public instances are visible to their independent operators.
   if (!candidates.length) {
     const configuredSearx = [
       ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(",").flatMap(value => value.split(String.fromCharCode(10))) : []),
       ...(typeof env.SEARXNG_BASE_URL === "string" ? [env.SEARXNG_BASE_URL] : [])
     ].map(value => value.trim().replace(new RegExp("/+$"), "")).filter(Boolean);
-    const searxInstances = [...new Set(configuredSearx)].slice(0, 20);
-    for (const base of searxInstances) {
+
+    let publicSearx = [];
+    try {
+      const registryResponse = await fetch("https://searx.space/data/instances.json", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (registryResponse.ok) {
+        const registry = await registryResponse.json();
+        publicSearx = Object.entries(registry?.instances || {})
+          .filter(([base, info]) => {
+            let parsed;
+            try { parsed = new URL(base); } catch { return false; }
+            return parsed.protocol === "https:" &&
+              info?.main === true &&
+              info?.http?.status_code === 200 &&
+              Number(info?.timing?.search?.success_percentage || 0) >= 70 &&
+              Number(info?.uptime?.uptimeWeek || 0) >= 90;
+          })
+          .sort((a, b) =>
+            Number(b[1]?.timing?.search?.success_percentage || 0) - Number(a[1]?.timing?.search?.success_percentage || 0) ||
+            Number(b[1]?.uptime?.uptimeWeek || 0) - Number(a[1]?.uptime?.uptimeWeek || 0)
+          )
+          .slice(0, 4)
+          .map(([base]) => base.replace(/\/+$/, ""));
+      }
+    } catch {
+      providerFailures.push("The public SearXNG instance registry could not be reached.");
+    }
+
+    const searxInstances = [...new Set([...configuredSearx, ...publicSearx])].slice(0, 6);
+    const attempts = await Promise.all(searxInstances.map(async (base) => {
       try {
         const url = new URL(base + "/search");
-        if (!["https:", "http:"].includes(url.protocol)) continue;
+        if (url.protocol !== "https:") return null;
         url.searchParams.set("format", "json");
         url.searchParams.set("q", query);
         const response = await fetch(url, {
           headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(8000)
+          signal: AbortSignal.timeout(5000)
         });
-        if (!response.ok) {
-          providerFailures.push("A configured SearXNG instance returned an error.");
-          continue;
-        }
+        if (!response.ok) return null;
         const data = await response.json().catch(() => ({}));
         const found = normalizeSearxResults(data.results);
-        if (!found.length) {
-          providerFailures.push("A configured SearXNG instance returned no usable results.");
-          continue;
-        }
-        candidates = found;
-        provider = "Self-hosted SearXNG";
-        break;
+        return found.length ? { base, results: found } : null;
       } catch {
-        providerFailures.push("A configured SearXNG instance could not be reached.");
+        return null;
       }
+    }));
+    const successful = attempts.find(Boolean);
+    if (successful) {
+      candidates = successful.results;
+      provider = configuredSearx.includes(successful.base)
+        ? "Configured SearXNG"
+        : "Public SearXNG";
+    } else if (searxInstances.length) {
+      providerFailures.push("No configured or public SearXNG instance returned usable JSON results.");
     }
   }
 
