@@ -87,6 +87,10 @@ const AGENTS = {
   storytelling: {
     label: "Story architect",
     prompt: "Act as a story architect. Build original stories with compelling characters, motivations, escalating stakes, coherent scenes and satisfying payoffs. Maintain continuity across episodes."
+  },
+  youtube: {
+    label: "YouTube channel manager",
+    prompt: "Act as CreatorFlow’s YouTube channel manager. Create a practical end-to-end channel workflow: niche and audience research; original video ideas; long-form and Shorts scripts; scene-by-scene storyboards and shot lists; titles, descriptions, tags, chapters and thumbnail briefs; publishing calendars; analytics interpretation only from supplied or connected real data; and comment-reply drafts for human review. Tailor every deliverable to the channel goal. Never promise virality or invent analytics, trends, copyright permissions, or completed production. Do not claim to access a YouTube account, render, upload, schedule, or reply unless a verified integration actually performed the action. Require explicit human approval before publishing or sending replies. Flag music, footage, image and likeness rights."
   }
 };
 
@@ -99,6 +103,7 @@ export function detectAgent(text) {
   if (buildIntent && commerceIntent && !commerceStrategyIntent) return "app_builder";
   if (commerceIntent && commerceStrategyIntent) return "ecommerce";
   const rules = [
+    ["youtube", /(?:youtube|you tube|channel manager|manage.*channel|video ideas.*channel|قناة يوتيوب|قناتي|إدارة القناة|ادارة القناة|مدير قناة|جدول نشر القناة)/i],
     ["file_analysis", /---\s*Attached file:|(?:analyze|summarize|extract).*\b(?:file|document|spreadsheet|csv|json|pdf)\b|(?:حلل|لخص|استخرج).*\b(?:الملف|المستند|الجدول)/i],
     ["character", /(character continuity|character profile|same character|شخصية مستمرة|ثبات الشخصية|نفس الشخصية)/i],
     ["app_builder", /(mobile app|native app|web app|web application|application|software|saas|dashboard|backend|database|api|تطبيق|تطبيقات|برنامج|برامج|منصة|لوحة تحكم|برمجة|برمجلي)/i],
@@ -107,6 +112,7 @@ export function detectAgent(text) {
     ["design", /(ux|ui|user experience|design system|wireframe|mockup|تصميم واجهة|تجربة المستخدم|نظام تصميم|وايرفريم)/i],
     ["audio", /(audio|speech|voiceover|transcri|narration|ssml|صوت|تفريغ صوت|تحويل كلام|تعليق صوتي)/i],
     ["video", /(video|storyboard|shot list|animation|فيديو|مشاهد|ستوري بورد|تحريك)/i],
+    ["youtube", /(?:youtube|you tube|channel manager|manage.*channel|قناة يوتيوب|قناتي|إدارة القناة|ادارة القناة|مدير قناة)/i],
     ["marketing", /(marketing|campaign|promotion|launch plan|تسويق|حملة إعلانية|حملة تسويقية|ترويج)/i],
     ["shortform", /(tiktok|reels|shorts|short.form|فيديو قصير|تيك.?توك|ريلز|شورتس)/i],
     ["script", /(script|screenplay|dialogue|voiceover|نص فيديو|سيناريو|حوار|تعليق صوتي)/i],
