@@ -126,10 +126,12 @@ async function searchDuckDuckGo(query) {
 
 function parseGoogleNewsRss(xml) {
   const results = [];
-  for (const match of String(xml || "").matchAll(/<item(?:\\s[^>]*)?>([\\s\\S]*?)<\\/item>/gi)) {
+  const itemPattern = new RegExp("<item\\b[^>]*>([\\s\\S]*?)<\\/item>", "gi");
+  for (const match of String(xml || "").matchAll(itemPattern)) {
     const item = match[1];
     const read = (tag) => {
-      const value = item.match(new RegExp("<" + tag + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/" + tag + ">", "i"))?.[1] || "";
+      const pattern = new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)<\\/" + tag + ">", "i");
+      const value = item.match(pattern)?.[1] || "";
       return decodeHtml(value.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1").replace(/<[^>]+>/g, " ").trim());
     };
     const title = read("title");
