@@ -388,6 +388,40 @@ async function searchOwnIndex(db, query) {
   })).filter((item) => /^https:\/\//i.test(item.url));
 }
 
+async function storeVerifiedSearchResults(db, items) {
+  if (!db || !Array.isArray(items) || !items.length) return 0;
+  const rows = items.filter((item) => item?.verificationStatus === "page_fetched_content_extracted" &&
+    /^https:\/\//i.test(String(item.url || ""))).slice(0, 5);
+  if (!rows.length) return 0;
+  const statements = rows.map((item) => {
+    let url;
+    try { url = new URL(item.url); } catch { return null; }
+    const content = String(item.content || "").slice(0, 6000);
+    const source = String(item.title || "") + "\n" + content;
+    let hash = 2166136261;
+    for (let i = 0; i < source.length; i += 1) {
+      hash ^= source.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const contentHash = (hash >>> 0).toString(16).padStart(8, "0");
+    return db.prepare(`
+      INSERT INTO search_documents (url, domain, title, content, published_at, fetched_at, content_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(url) DO UPDATE SET
+        domain = excluded.domain,
+        title = excluded.title,
+        content = excluded.content,
+        published_at = excluded.published_at,
+        fetched_at = excluded.fetched_at,
+        content_hash = excluded.content_hash
+    `).bind(url.href, url.hostname.toLowerCase(), String(item.title || "Untitled source").slice(0, 240),
+      content, item.publishedDate || null, item.fetchedAt || new Date().toISOString(), contentHash);
+  }).filter(Boolean);
+  if (!statements.length) return 0;
+  await db.batch(statements);
+  return statements.length;
+}
+
 function metaValue(html, key) {
   const wanted = key.toLowerCase();
   const tags = String(html || "").match(/<meta\b[^>]*>/gi) || [];
@@ -686,12 +720,20 @@ export async function onRequestPost({ request, env }) {
         providerFailures.push("Publisher RSS fallback: " + String(error?.message || error));
       }
     }
-    if (results.length) return reply({
-      provider: "Live search providers + publisher verification",
-      results, checkedAt: new Date().toISOString(),
-      freshnessPolicy: "News queries: dated publisher pages from the last 30 days only.",
-      rejectedCandidates: Math.max(0, candidates.length - results.length)
-    }, 200, origin);
+    if (results.length) {
+      // Keep a small, verified-only local index warm. Current-news requests
+      // still always use live discovery and never trust this index as proof.
+      if (env.SEARCH_DB) {
+        try { await storeVerifiedSearchResults(env.SEARCH_DB, results); }
+        catch { providerFailures.push("Verified results could not be added to the internal index."); }
+      }
+      return reply({
+        provider: "Live search providers + publisher verification",
+        results, checkedAt: new Date().toISOString(),
+        freshnessPolicy: "News queries: dated publisher pages from the last 30 days only.",
+        rejectedCandidates: Math.max(0, candidates.length - results.length)
+      }, 200, origin);
+    }
     return reply({
       error: "No source pages passed content and date verification. No unverified results are being presented.",
       code: "NO_VERIFIED_SOURCES", provider: "live-news discovery",
@@ -912,6 +954,12 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("Bing News RSS could not return usable dated results."); }
   }
   if (results.length) {
+    // Only publisher pages that passed content and date checks enter the
+    // internal full-text index; external candidates are never indexed raw.
+    if (env.SEARCH_DB) {
+      try { await storeVerifiedSearchResults(env.SEARCH_DB, results); }
+      catch { providerFailures.push("Verified results could not be added to the internal index."); }
+    }
     return reply({
       provider,
       results,
