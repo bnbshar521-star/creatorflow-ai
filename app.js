@@ -179,7 +179,7 @@
       .slice(-50)
       .map(({ imageData, pending, ...message }) => {
         const content = String(message.content || "")
-          .replace(/\\[\\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/g,
+          .replace(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\]\]/g,
             "[Generated image kept on this device; image bytes are not included in cloud sync]")
           .slice(0, 20000);
         return { ...message, content };
@@ -278,7 +278,7 @@
     const localImageMarkers = new Map(conversations.map((conv) => [
       conv.id,
       (conv.messages || []).map((message) =>
-        String(message.content || "").match(/\\[\\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/)?.[0] || null)
+        String(message.content || "").match(/\[\[CF_IMAGE:[A-Za-z0-9+/=]{100,5000000}\\]\\]/)?.[0] || null)
     ]));
     conversations = (conversationResult.data || []).map((row) => {
       const messages = Array.isArray(row.messages) ? row.messages : [];
