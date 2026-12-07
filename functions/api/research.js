@@ -355,9 +355,9 @@ export async function onRequestPost({ request, env }) {
   // Keep SEARXNG_BASE_URL compatible with existing deployments.
   if (!candidates.length) {
     const configuredSearx = [
-      ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(/[\\n,]+/) : []),
+      ...(typeof env.SEARXNG_BASE_URLS === "string" ? env.SEARXNG_BASE_URLS.split(",").flatMap(value => value.split(String.fromCharCode(10))) : []),
       ...(typeof env.SEARXNG_BASE_URL === "string" ? [env.SEARXNG_BASE_URL] : [])
-    ].map(value => value.trim().replace(/\\/+$/, "")).filter(Boolean);
+    ].map(value => value.trim().replace(new RegExp("/+$"), "")).filter(Boolean);
     const searxInstances = [...new Set(configuredSearx)].slice(0, 20);
     for (const base of searxInstances) {
       try {
