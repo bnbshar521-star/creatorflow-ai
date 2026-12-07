@@ -161,6 +161,71 @@ async function searchDuckDuckGo(query) {
   throw new Error(failures.join("; ") || "DuckDuckGo returned no usable results.");
 }
 
+
+function parseHtmlSearchResults(html, baseUrl) {
+  const results = [];
+  const source = String(html || "");
+  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  for (const match of anchors) {
+    const attrs = match[1] || "";
+    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let url;
+    try {
+      const decoded = decodeHtml(href);
+      const parsed = new URL(decoded, baseUrl);
+      const redirected = parsed.searchParams.get("uddg") || parsed.searchParams.get("url") || parsed.searchParams.get("q");
+      url = redirected ? new URL(redirected, baseUrl) : parsed;
+    } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol)) continue;
+    const host = url.hostname.toLowerCase();
+    if (/^(www\\.)?(bing\\.com|search\\.brave\\.com|mojeek\\.com|google\\.com|yahoo\\.com)$/.test(host)) continue;
+    if (/\\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\\?)/i.test(url.pathname)) continue;
+    const title = stripHtml(match[2]).slice(0, 240);
+    if (title.length < 8 || results.some(item => item.url === url.href)) continue;
+    const parentStart = Math.max(0, match.index - 500);
+    const parent = source.slice(parentStart, Math.min(source.length, match.index + match[0].length + 1200));
+    const snippetMatch = parent.match(/<(?:p|div)\\b[^>]*class\\s*=\\s*["'][^"']*(?:snippet|caption|description|content)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i);
+    results.push({ title, url: url.href, content: stripHtml(snippetMatch?.[1] || "").slice(0, 1200), publishedDate: "" });
+    if (results.length >= 8) break;
+  }
+  return results;
+}
+
+async function searchHtmlFallbacks(query) {
+  const providers = [
+    { name: "Bing Web", base: "https://www.bing.com/search" },
+    { name: "Brave Search", base: "https://search.brave.com/search" },
+    { name: "Mojeek", base: "https://www.mojeek.com/search" }
+  ];
+  const attempts = await Promise.all(providers.map(async (provider) => {
+    try {
+      const url = new URL(provider.base);
+      url.searchParams.set("q", query);
+      const response = await fetch(url, {
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9",
+          "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)"
+        },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!response.ok || !/text\\/html|application\\/xhtml/i.test(response.headers.get("content-type") || "")) {
+        throw new Error("HTTP " + response.status);
+      }
+      const found = parseHtmlSearchResults(await response.text(), provider.base);
+      return found.length ? { name: provider.name, results: found } : { name: provider.name, error: "No parseable results" };
+    } catch (error) {
+      return { name: provider.name, error: String(error?.message || error) };
+    }
+  }));
+  const successful = attempts.find(item => item.results?.length);
+  return {
+    successful,
+    failures: attempts.filter(item => !item.results?.length).map(item => item.name + ": " + item.error)
+  };
+}
+
 function parseGoogleNewsRss(xml) {
   const results = [];
   const itemPattern = new RegExp("<item\\b[^>]*>([\\s\\S]*?)<\\/item>", "gi");
@@ -489,6 +554,16 @@ export async function onRequestPost({ request, env }) {
     catch { providerFailures.push("DuckDuckGo could not return usable results."); }
   }
 
+
+  if (!candidates.length) {
+    const htmlSearch = await searchHtmlFallbacks(query);
+    providerFailures.push(...htmlSearch.failures);
+    if (htmlSearch.successful) {
+      candidates = htmlSearch.successful.results;
+      provider = htmlSearch.successful.name;
+    }
+  }
+
   let results = await verifySearchResults(candidates, query);
   // If the first provider's links cannot be opened or verified, try independent live sources.
   if (!results.length && provider !== "DuckDuckGo") {
@@ -542,7 +617,7 @@ export async function onRequestPost({ request, env }) {
     error: "No source pages passed content and date verification. No unverified results are being presented.",
     code: "NO_VERIFIED_SOURCES",
     provider: provider || "none",
-    provider_failures: providerFailures,
+    provider_failures: providerFailures.slice(0, 12),\n    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
 }
