@@ -999,7 +999,6 @@ async function runResearchPost({ request, env }) {
     const attempts = await runProviderPool(searxInstances.map(base => ({
       name: (configuredSearx.includes(base) ? "Configured SearXNG " : "Public SearXNG ") + new URL(base).hostname,
       run: async () => {
-      try {
         const url = new URL(base + "/search");
         if (url.protocol !== "https:") return null;
         url.searchParams.set("format", "json");
