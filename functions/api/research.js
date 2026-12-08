@@ -3,48 +3,14 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
 
 
-// Per-isolate provider gateway: bounds fan-out and temporarily skips providers
-// that repeatedly fail. This is deliberately not presented as a global quota;
-// a distributed gateway/rate limiter and provider capacity are still required.
+import { createSearchProviderGateway } from "../lib/search-provider-gateway.js";
+
+// Per-isolate provider guard. This is not a distributed/global quota.
 const SEARCH_PROVIDER_CONCURRENCY = 2;
-const PROVIDER_CIRCUIT_FAILURE_LIMIT = 3;
-const PROVIDER_CIRCUIT_COOLDOWN_MS = 30000;
-const providerCircuitState = new Map();
-let publicSearxRegistryCache = { expiresAt: 0, instances: [] };
-
+const providerGateway = createSearchProviderGateway({ failureLimit: 3, cooldownMs: 30000 });
 async function runProviderPool(tasks, concurrency = SEARCH_PROVIDER_CONCURRENCY) {
-  const results = new Array(tasks.length);
-  let cursor = 0;
-  const workerCount = Math.max(1, Math.min(Math.floor(concurrency) || 1, tasks.length || 1));
-  async function worker() {
-    while (true) {
-      const index = cursor++;
-      if (index >= tasks.length) return;
-      const task = tasks[index];
-      const state = providerCircuitState.get(task.name) || { failures: 0, openUntil: 0 };
-      if (state.openUntil > Date.now()) {
-        results[index] = { status: "rejected", reason: new Error("provider circuit open; retry after cooldown") };
-        continue;
-      }
-      try {
-        const value = await task.run();
-        if (!Array.isArray(value) || value.length === 0) throw new Error("provider returned no usable candidates");
-        providerCircuitState.set(task.name, { failures: 0, openUntil: 0 });
-        results[index] = { status: "fulfilled", value };
-      } catch (error) {
-        const failures = state.failures + 1;
-        providerCircuitState.set(task.name, {
-          failures,
-          openUntil: failures >= PROVIDER_CIRCUIT_FAILURE_LIMIT ? Date.now() + PROVIDER_CIRCUIT_COOLDOWN_MS : 0
-        });
-        results[index] = { status: "rejected", reason: error };
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return results;
+  return providerGateway.run(tasks, { concurrency });
 }
-
 async function getPublicSearxInstances(limit = 2) {
   if (publicSearxRegistryCache.expiresAt > Date.now()) {
     return publicSearxRegistryCache.instances.slice(0, limit);
