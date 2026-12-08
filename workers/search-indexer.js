@@ -12,6 +12,47 @@ const MAX_ARTICLES_PER_SOURCE = 3;
 const MAX_TOTAL_ARTICLES = 15;
 const MAX_AGE_DAYS = 180;
 
+export async function fetchWithProviderLease(env, provider, input, init = {}, fetchImpl = fetch) {
+  const gateway = env?.SEARCH_GATEWAY;
+  if (!gateway || typeof gateway.fetch !== "function") throw new Error("SEARCH_GATEWAY binding is required for scheduled indexing");
+  let lease;
+  const leaseResponse = await gateway.fetch("https://search-gateway.internal/lease", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, ttlMs: 15000 })
+  });
+  const leaseData = await leaseResponse.json().catch(() => ({}));
+  if (!leaseResponse.ok || !leaseData?.ok || !leaseData?.leaseId) {
+    const error = new Error("Shared provider capacity unavailable");
+    error.code = "PROVIDER_CAPACITY";
+    throw error;
+  }
+  lease = leaseData;
+  try {
+    return await fetchImpl(input, init);
+  } finally {
+    try {
+      await gateway.fetch("https://search-gateway.internal/release", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, shard: lease.shard, leaseId: lease.leaseId })
+      });
+    } catch { /* Lease expiry is the recovery safety net if release is unavailable. */ }
+  }
+}
+
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const count = Math.max(1, Math.min(items.length, Number(limit) || 1));
+  await Promise.all(Array.from({ length: count }, async () => {
+    while (true) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }));
+  return results;
+}
+
 function decode(value = "") {
   return String(value)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -56,12 +97,12 @@ async function boundedText(response, limit) {
   if (text.length > limit) throw new Error("response_too_large");
   return text;
 }
-async function robotsAllows(url, cache) {
+async function robotsAllows(url, cache, env) {
   const origin = url.origin;
   if (cache.has(origin)) return cache.get(origin);
   let allowed = true;
   try {
-    const response = await fetch(origin + "/robots.txt", {
+    const response = await fetchWithProviderLease(env, "publisher:" + url.hostname.toLowerCase(), origin + "/robots.txt", {
       headers: { "User-Agent": "CreatorFlowSearchIndexer/1.0 (+https://creatorflow-ai-at6.pages.dev)" },
       signal: AbortSignal.timeout(5000)
     });
@@ -109,13 +150,13 @@ function articleBody(html) {
   const match = cleaned.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i);
   return plain(match?.[1] || cleaned).slice(0, 6000);
 }
-async function fetchArticle(entry, source, robotsCache) {
+async function fetchArticle(entry, source, robotsCache, env) {
   let url;
   try { url = new URL(entry.url); } catch { return null; }
   if (url.protocol !== "https:" || !withinDomains(url.hostname, source.domains)) return null;
-  if (!(await robotsAllows(url, robotsCache))) return null;
+  if (!(await robotsAllows(url, robotsCache, env))) return null;
   try {
-    const response = await fetch(url.href, {
+    const response = await fetchWithProviderLease(env, "publisher:" + url.hostname.toLowerCase(), url.href, {
       redirect: "follow",
       headers: {
         "Accept": "text/html,application/xhtml+xml",
@@ -145,10 +186,10 @@ async function ensureSources(db) {
   ).bind(s.name, s.feed_url, JSON.stringify(s.domains)));
   await db.batch(statements);
 }
-async function indexSource(db, source, robotsCache) {
+async function indexSource(db, source, robotsCache, env) {
   let feedResponse;
   try {
-    feedResponse = await fetch(source.feed_url, {
+    feedResponse = await fetchWithProviderLease(env, "feed:" + new URL(source.feed_url).hostname.toLowerCase(), source.feed_url, {
       headers: { "Accept": "application/rss+xml,application/atom+xml,application/xml,text/xml" },
       signal: AbortSignal.timeout(8000)
     });
@@ -157,11 +198,8 @@ async function indexSource(db, source, robotsCache) {
     const entries = parseFeed(xml, source.feed_url)
       .filter(x => Date.now() - x.publishedAt <= MAX_AGE_DAYS * 86400000 && x.publishedAt <= Date.now() + 86400000)
       .slice(0, MAX_ARTICLES_PER_SOURCE);
-    const verified = [];
-    for (const entry of entries) {
-      const page = await fetchArticle(entry, source, robotsCache);
-      if (page) verified.push(page);
-    }
+    const articleResults = await mapLimit(entries, 2, entry => fetchArticle(entry, source, robotsCache, env));
+    const verified = articleResults.filter(Boolean);
     if (verified.length) {
       const statements = [];
       for (const item of verified) {
@@ -192,15 +230,12 @@ async function runIndex(env, scheduledAt) {
   await ensureSources(db);
   const sources = await db.prepare("SELECT id,name,feed_url,allowed_domains FROM search_sources WHERE enabled=1 ORDER BY COALESCE(last_fetched_at,'1970-01-01') ASC LIMIT 5").all();
   const robotsCache = new Map();
-  const results = [];
-  let total = 0;
-  for (const row of sources.results || []) {
+  const rows = (sources.results || []).slice(0, Math.ceil(MAX_TOTAL_ARTICLES / MAX_ARTICLES_PER_SOURCE));
+  const results = await mapLimit(rows, 3, row => {
     const source = { ...row, domains: JSON.parse(row.allowed_domains || "[]") };
-    const result = await indexSource(db, source, robotsCache);
-    total += Number(result.indexed || 0);
-    results.push(result);
-    if (total >= MAX_TOTAL_ARTICLES) break;
-  }
+    return indexSource(db, source, robotsCache, env);
+  });
+  const total = results.reduce((sum, result) => sum + Number(result.indexed || 0), 0);
   await db.prepare("INSERT INTO search_ingestion_runs (scheduled_at, sources_checked, documents_indexed, summary_json) VALUES (?, ?, ?, ?)")
     .bind(scheduledAt || new Date().toISOString(), results.length, total, JSON.stringify(results).slice(0, 4000)).run();
   return { sources_checked: results.length, documents_indexed: total, results };
