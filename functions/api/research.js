@@ -9,6 +9,7 @@ import { createSearchProviderGateway } from "../lib/search-provider-gateway.js";
 const SEARCH_PROVIDER_CONCURRENCY = 2;
 const providerGateway = createSearchProviderGateway({ failureLimit: 3, cooldownMs: 30000 });
 let activeSharedSearchGateway = null;
+let publicSearxRegistryCache = { expiresAt: 0, instances: [] };
 
 import { withSharedProviderLease } from "../lib/shared-search-gateway.js";
 
