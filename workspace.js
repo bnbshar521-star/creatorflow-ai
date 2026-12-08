@@ -109,7 +109,8 @@
     $("downloadProjectBtn").disabled = files.length === 0;
       renderFiles();
       renderProjectList();
-      if (selectedPath) selectFile(selectedPath); else clearPreview();
+      if (selectedPath) selectFile(selectedPath);
+      refreshPreview();
       status("Project loaded.", "ok");
     } catch (error) { status(error.message, "error"); }
   }
