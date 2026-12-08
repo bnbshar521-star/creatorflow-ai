@@ -189,7 +189,7 @@ async function ensureSources(db) {
 async function indexSource(db, source, robotsCache, env) {
   let feedResponse;
   try {
-    feedResponse = await fetchWithProviderLease(env, "feed:" + new URL(source.feed_url).hostname.toLowerCase(), source.feed_url, {
+    feedResponse = await fetchWithProviderLease(env, "publisher:" + new URL(source.feed_url).hostname.toLowerCase(), source.feed_url, {
       headers: { "Accept": "application/rss+xml,application/atom+xml,application/xml,text/xml" },
       signal: AbortSignal.timeout(8000)
     });
