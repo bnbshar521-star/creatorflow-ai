@@ -900,14 +900,6 @@ export async function onRequestPost({ request, env }) {
 
   const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
-  if (!candidates.length && !currentNews) {
-    try {
-      candidates = await searchGoogleWebHtml(query);
-      provider = "Google Web (HTML)";
-    } catch {
-      providerFailures.push("Google Web HTML search was blocked or returned no usable results.");
-    }
-  }
   if (!candidates.length && googleKey && googleEngine) {
     try {
       const url = new URL("https://www.googleapis.com/customsearch/v1");
@@ -920,6 +912,14 @@ export async function onRequestPost({ request, env }) {
     } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
+  if (!candidates.length && !currentNews) {
+    try {
+      candidates = await searchGoogleWebHtml(query);
+      provider = "Google Web (HTML)";
+    } catch {
+      providerFailures.push("Google Web HTML search was blocked or returned no usable results.");
+    }
+  }
   // Use configured SearXNG endpoints first, then discover healthy public
   // instances from the community-maintained searx.space registry.
   // Queries sent to public instances are visible to their independent operators.
