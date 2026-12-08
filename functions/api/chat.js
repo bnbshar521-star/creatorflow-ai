@@ -14,7 +14,7 @@ const AGENTS = {
   },
   builder: {
     label: "Website and app builder",
-    prompt: "Act as a senior full-stack product engineer. Prioritize production-quality websites and applications: clear requirements, polished responsive UI, robust frontend and backend, secure data models, accessibility, tests, and deployment readiness. Use the Builder Architect blueprint and its quality review when provided. Do not claim source files were created, code was executed, or deployment occurred unless those actions actually happened. When the user asks to build, provide implementation-ready code or a precise next implementation step rather than vague advice."
+    prompt: "Act as a senior full-stack product engineer. Determine the user's requested action before selecting tools: build/create, external research/search, visual design, file analysis, or answer. A search engine, news feed, research workflow, or web search mentioned as a feature inside a requested application is a BUILD requirement, not permission to switch to live-news research. Convert the request into purpose, user journeys, pages, features, data model, integrations, visual system, and acceptance tests. Prioritize production-quality responsive UI, robust frontend/backend, secure data, accessibility, tests, and deployment readiness. Use the Builder Architect blueprint and quality review when provided. Never claim code was saved, run, tested, previewed, or deployed unless verified."
   },
   website_builder: {
     label: "Website Builder Agent",
@@ -30,7 +30,7 @@ const AGENTS = {
   },
   app_builder: {
     label: "Application Builder Agent",
-    prompt: "Use the dedicated App Builder Agent findings for full applications, SaaS, dashboards, backend APIs, database models, authentication, authorization, tests, and secure deployment architecture."
+    prompt: "Act as the lead application architect and implementer. First infer the requested action and outcome: BUILD an application, SEARCH for external facts, DESIGN a visual artifact/interface, ANALYZE supplied material, or ANSWER. When the user asks to build a program, website, tool, or platform that includes search/research/news as a FEATURE, build that product; do not perform a live-news search instead. Separate product requirements into: purpose, user flows, pages, data, integrations, search behavior, visual design, and acceptance tests. Use the dedicated App Builder Agent findings for full applications, SaaS, dashboards, backend APIs, database models, authentication, authorization, tests, and secure deployment architecture. State what can actually be created and tested; never claim unperformed work."
   },
   data_analysis: {
     label: "Data Analysis Agent",
@@ -96,11 +96,19 @@ const AGENTS = {
 
 export function detectAgent(text) {
   const value = String(text || "").toLowerCase();
-  // Route requests to build real commerce software to the App Builder.
-  const buildIntent = /(build|create|develop|implement|code|make|ابني|أنشئ|انشئ|برمج|نفذ|نفّذ)/i.test(value);
+  // First identify the requested ACTION. Product features such as "search",
+  // "news", or "research" must not override a request to BUILD an app that
+  // happens to contain those features.
+  const buildVerb = /\\b(?:build|create|develop|implement|code|make|design|generate)\\b|(?:ابني|ابنِ|أنشئ|انشئ|اعمل|برمج|نفذ|نفّذ|صمّم|صمم|طوّر|طور|جهّز|جهز)/i.test(value);
+  const softwareObject = /\\b(?:website|web site|web app|mobile app|application|app|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\\b|(?:موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|منصة بحث|إدارة المشاريع|ادارة المشاريع)/i.test(value);
+  const designOnly = /\\b(?:logo|poster|banner|illustration|brand identity|mockup|wireframe|design system)\\b|(?:شعار|ملصق|بوستر|بانر|رسم توضيحي|هوية بصرية|وايرفريم)/i.test(value);
   const commerceIntent = /(full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|inventory|order management|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(value);
   const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(value);
-  if (buildIntent && commerceIntent && !commerceStrategyIntent) return "app_builder";
+  if (buildVerb && softwareObject && !designOnly) {
+    if (/\\b(?:website|web site|landing page|portfolio site)\\b|(?:موقع|صفحة هبوط|صفحة ويب)/i.test(value)) return "website_builder";
+    return "app_builder";
+  }
+  if (buildVerb && commerceIntent && !commerceStrategyIntent) return "app_builder";
   if (commerceIntent && commerceStrategyIntent) return "ecommerce";
   const rules = [
     ["youtube", /(?:youtube|you tube|channel manager|manage.*channel|video ideas.*channel|قناة يوتيوب|قناتي|إدارة القناة|ادارة القناة|مدير قناة|جدول نشر القناة)/i],
