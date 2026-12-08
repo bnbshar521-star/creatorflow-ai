@@ -24,6 +24,11 @@ async function runProviderPool(tasks, concurrency = SEARCH_PROVIDER_CONCURRENCY)
   }));
   return providerGateway.run(guardedTasks, { concurrency });
 }
+async function runSingleProvider(name, run) {
+  const [result] = await runProviderPool([{ name, run }], 1);
+  if (result?.status !== "fulfilled") throw result?.reason || new Error("Provider unavailable");
+  return result.value;
+}
 async function getPublicSearxInstances(limit = 2) {
   if (publicSearxRegistryCache.expiresAt > Date.now()) {
     return publicSearxRegistryCache.instances.slice(0, limit);
@@ -675,11 +680,15 @@ async function fetchVerifiedResearchPage(rawUrl, diagnostics = null) {
   let url = safeResearchUrl(rawUrl);
   if (!url) { recordVerificationDiagnostic(diagnostics, "unsafe_url"); return null; }
   for (let redirects = 0; redirects <= 4; redirects += 1) {
-    const response = await fetch(url.href, {
-      redirect: "manual",
-      headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
-      signal: AbortSignal.timeout(9000)
-    });
+    const response = await withSharedProviderLease(
+      activeSharedSearchGateway,
+      "publisher:" + url.hostname,
+      () => fetch(url.href, {
+        redirect: "manual",
+        headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
+        signal: AbortSignal.timeout(9000)
+      })
+    );
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       if (!location || redirects === 4) { recordVerificationDiagnostic(diagnostics, "redirect_rejected"); return null; }
@@ -877,7 +886,7 @@ async function runResearchPost({ request, env }) {
     let results = await verifySearchResults(candidates.slice(0, 6), query, verificationDiagnostics);
     if (!results.length) {
       try {
-        const ddg = await searchDuckDuckGo(query);
+        const ddg = await runSingleProvider("DuckDuckGo", () => searchDuckDuckGo(query));
         const extra = ddg.filter(item => !seen.has(item.url)).slice(0, 4);
         results = await verifySearchResults(extra, query, verificationDiagnostics);
         if (results.length) candidates.push(...extra);
@@ -959,15 +968,20 @@ async function runResearchPost({ request, env }) {
 
   if (!candidates.length && env.TAVILY_API_KEY) {
     try {
-      const response = await fetch("https://api.tavily.com/search", {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, search_depth: "advanced", max_results: 8, include_answer: false }),
-        signal: AbortSignal.timeout(12000)
+      candidates = await runSingleProvider("Tavily API", async () => {
+        const response = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ query, search_depth: "advanced", max_results: 8, include_answer: false }),
+          signal: AbortSignal.timeout(12000)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("Tavily search failed.");
+        const found = normalizeTavilyResults(data.results);
+        if (!found.length) throw new Error("Tavily returned no candidates.");
+        return found;
       });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok) { candidates = normalizeTavilyResults(data.results); provider = "Tavily"; }
-      else providerFailures.push("Tavily search failed.");
+      if (candidates.length) provider = "Tavily";
     } catch { providerFailures.push("Tavily could not be reached."); }
   }
 
@@ -975,19 +989,24 @@ async function runResearchPost({ request, env }) {
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
   if (!candidates.length && googleKey && googleEngine) {
     try {
-      const url = new URL("https://www.googleapis.com/customsearch/v1");
-      url.searchParams.set("key", googleKey); url.searchParams.set("cx", googleEngine);
-      url.searchParams.set("q", query); url.searchParams.set("num", "8");
-      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok) { candidates = normalizeGoogleResults(data.items); provider = "Google Programmable Search"; }
-      else providerFailures.push("Google Search failed.");
+      candidates = await runSingleProvider("Google Programmable Search", async () => {
+        const url = new URL("https://www.googleapis.com/customsearch/v1");
+        url.searchParams.set("key", googleKey); url.searchParams.set("cx", googleEngine);
+        url.searchParams.set("q", query); url.searchParams.set("num", "8");
+        const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("Google Search failed.");
+        const found = normalizeGoogleResults(data.items);
+        if (!found.length) throw new Error("Google Search returned no candidates.");
+        return found;
+      });
+      if (candidates.length) provider = "Google Programmable Search";
     } catch { providerFailures.push("Google Search could not be reached."); }
   }
 
   if (!candidates.length && !currentNews) {
     try {
-      candidates = await searchGoogleWebHtml(query);
+      candidates = await runSingleProvider("Google Web (HTML)", () => searchGoogleWebHtml(query));
       provider = "Google Web (HTML)";
     } catch {
       providerFailures.push("Google Web HTML search was blocked or returned no usable results.");
@@ -1054,7 +1073,7 @@ async function runResearchPost({ request, env }) {
   }
 
   if (!candidates.length) {
-    try { candidates = await searchDuckDuckGo(query); provider = "DuckDuckGo"; }
+    try { candidates = await runSingleProvider("DuckDuckGo", () => searchDuckDuckGo(query)); provider = "DuckDuckGo"; }
     catch { providerFailures.push("DuckDuckGo could not return usable results."); }
   }
 
@@ -1073,7 +1092,7 @@ async function runResearchPost({ request, env }) {
   // If the first provider's links cannot be opened or verified, try independent live sources.
   if (!results.length && provider !== "DuckDuckGo") {
     try {
-      const fallbackCandidates = await searchDuckDuckGo(query);
+      const fallbackCandidates = await runSingleProvider("DuckDuckGo", () => searchDuckDuckGo(query));
       const fallbackResults = await verifySearchResults(fallbackCandidates, query, verificationDiagnostics);
       if (fallbackResults.length) {
         candidates = fallbackCandidates;
