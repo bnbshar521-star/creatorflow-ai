@@ -171,7 +171,7 @@ test("Speech API rejects unsupported origins and handles preflight", async () =>
   assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), origin);
 });
 
-test("Live research falls back to Tavily when the private index has no matches", async () => {
+test("Live current-news discovery can use Tavily when the private index has no matches", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
@@ -192,8 +192,9 @@ test("Live research falls back to Tavily when the private index has no matches",
     }), env: { SEARCH_DB: db, TAVILY_API_KEY: "test-key" } });
     const data = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(data.provider, "Tavily");
+    assert.equal(data.provider, "Live search providers + publisher verification");
     assert.equal(data.results[0].title, "Fresh result");
+    assert.ok(data.results.length > 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -239,7 +240,7 @@ test("Live research rejects private IP results and unsafe redirect destinations"
   }
 });
 
-test("Live research fails over from unavailable Tavily to Google Search", async () => {
+test("Live current-news discovery queries configured Google Search alongside other providers", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input) => {
@@ -270,7 +271,7 @@ test("Live research fails over from unavailable Tavily to Google Search", async 
     } });
     const data = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(data.provider, "Google Programmable Search");
+    assert.equal(data.provider, "Live search providers + publisher verification");
     assert.equal(data.results[0].title, "Google result");
     assert.ok(calls.some((url) => url.includes("api.tavily.com/search")));
     assert.ok(calls.some((url) => url.includes("googleapis.com/customsearch/v1")));
