@@ -95,7 +95,7 @@ const AGENTS = {
 };
 
 export function detectAgent(text) {
-  const value = String(text || "").toLowerCase();
+  const value = String(text || "").normalize("NFKC").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, " ");
   // First identify the requested ACTION. Product features such as "search",
   // "news", or "research" must not override a request to BUILD an app that
   // happens to contain those features.
