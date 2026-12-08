@@ -1,24 +1,26 @@
 # Search scaling foundation: 100,000 concurrent users
 
-## Implemented in this branch
-- Cloudflare edge Cache API stores verified non-news search responses for 180 seconds.
-- Cache reads reject empty payloads, non-HTTPS URLs, or results without the publisher-verification marker.
-- Current-news requests bypass edge and D1 result caches and continue to require live discovery plus publisher-page content/date verification.
-- Identical in-flight requests from the same authenticated session are coalesced inside a single Worker isolate. This reduces duplicate provider calls during short bursts.
-- The existing Google-only authentication and source-verification requirements remain in place.
+## Implemented layers
+- Cloudflare edge cache stores publisher-verified non-news results for 180 seconds.
+- Identical in-flight searches from the same authenticated session are coalesced within one Worker isolate.
+- A provider gateway bounds upstream fan-out to two active provider tasks per isolate.
+- Provider circuit breakers open after three consecutive failures and cool down for 30 seconds before retrying.
+- The public SearXNG health registry is cached in isolate memory for 10 minutes; only a small number of instances are queried per request.
+- Publisher RSS checks and HTML-search fallbacks also use the bounded provider pool.
+- Current-news requests remain live and continue to require publisher-page content and publication-date verification.
 
-## Important limits
-This is a first scaling layer, not proof of 100,000 simultaneous fresh searches, 100,000 requests/second, or a 2–7 second SLA. In-flight coalescing is isolate-local. Cloudflare edge cache is not a global distributed lock. Unique cold queries still consume upstream search and publisher capacity.
+## Critical distinction
+The provider gateway and circuit breakers are per-isolate, not a globally coordinated quota. Cloudflare can run many isolates/locations, so total upstream concurrency can still multiply with traffic. This implementation improves burst behavior and avoids repeatedly hitting known-bad providers, but it does not yet provide a distributed global provider quota, nor prove 100,000 concurrent searches.
 
-## Production stages still required
-1. Configure Cloudflare WAF/rate limiting for the research endpoint, with abuse controls and explicit capacity monitoring.
-2. Deploy a managed SearXNG pool with Valkey-backed limiter and multiple replicas, or obtain provider capacity commitments. Public community instances are best-effort fallback only.
-3. Add a Search Gateway with per-provider concurrency caps, circuit breakers, deadlines, retry budgets, and provider-level metrics.
-4. Use Queues for background indexing/refresh. Use Durable Objects only for narrowly scoped coordination; do not route all search traffic through one hot object.
-5. Load-test in stages at 1k, 10k, and 100k concurrent clients. Measure requests/second, cache hit ratio, p50/p95/p99 latency, provider 429/5xx rates, verification success, and cost.
+## Remaining production work
+1. Deploy a dedicated shared Search Gateway with provider-specific global concurrency/rate limits, bounded queues, circuit breakers, and provider contracts/quotas. Public SearXNG instances must remain best-effort fallback, not assumed capacity.
+2. Add Cloudflare WAF/rate limiting and abuse protection to /api/research.
+3. Use Queues for background indexing/refresh and avoid running crawl/index work in the synchronous user-search path.
+4. Add provider and request telemetry: request rate, cache hit ratio, provider 429/5xx, open-circuit counts, verification success, p50/p95/p99 latency, and cost.
+5. Load-test in stages at 1k, 10k, then 100k concurrent clients, with both repeated and unique queries. Do not advertise readiness until the tests pass.
 
 ## Capacity math
-Concurrency is not request rate. 100,000 users each searching once over 60 seconds is about 1,667 incoming searches/second. If all search within one second, it is 100,000 searches/second. Open-source software cannot make unique fresh searches unlimited; upstream quotas and compute capacity remain hard constraints.
+Concurrency is not request rate. 100,000 users each searching once over 60 seconds is about 1,667 incoming searches/second. If all search within one second, it is 100,000 searches/second. Unique fresh searches cannot be made unlimited by open-source software; upstream provider quotas and compute capacity remain hard constraints.
 
 ## Rollout
-This implementation is isolated on branch `feat/search-scale-foundation`. It is not deployed to production until merged and deployed. Do not advertise 100k readiness until the required load tests pass.
+The bounded provider gateway is isolated on branch feat/distributed-search-gateway. It has not been merged or deployed. CI and production smoke tests must pass before rollout. No 100k-capacity or 2–7 second SLA is claimed.
