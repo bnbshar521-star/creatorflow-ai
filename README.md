@@ -20,3 +20,7 @@ See [docs/SEARCH-SCALING-100K.md](docs/SEARCH-SCALING-100K.md) for the initial e
 
 ## Search gateway status
 The current research route has bounded provider fan-out and per-isolate circuit breakers. This is a protective first layer, not a shared global provider quota or a 100,000-concurrent-search certification. See `docs/SEARCH-SCALING-100K.md` for remaining distributed gateway, queue, rate-limit, and load-test work.
+
+
+## GitHub project repository setup
+See [docs/GITHUB-PROJECT-REPOSITORY-SETUP.md](docs/GITHUB-PROJECT-REPOSITORY-SETUP.md) for the secure setup of a dedicated private repository and a narrowly scoped token. These settings are prerequisites only; they do not enable project saving or deployment until the corresponding backend integration is implemented and tested.
