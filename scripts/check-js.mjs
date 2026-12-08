@@ -19,7 +19,7 @@ for (const file of files) {
     continue;
   }
   for (let i = 0; i < scripts.length; i++) {
-    const isCloudflareModule = file.startsWith("functions/api/") || file.startsWith("functions/lib/") || file.startsWith("agent-orchestrator/");
+    const isCloudflareModule = file.startsWith("functions/api/") || file.startsWith("functions/lib/") || file.startsWith("agent-orchestrator/") || file.startsWith("workers/");
     const result = file.endsWith(".mjs")
       ? spawnSync("node", ["--check", file], { encoding: "utf8" })
       : isCloudflareModule
