@@ -113,3 +113,7 @@ script_name = "creatorflow-agent-orchestrator"
 name = "BUILD_TASKS"
 class_name = "BuilderTaskAgent"
 script_name = "creatorflow-agent-orchestrator"
+
+[[services]]
+binding = "SEARCH_GATEWAY"
+service = "creatorflow-search-gateway"
