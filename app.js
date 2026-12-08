@@ -1089,7 +1089,9 @@
     setSending(true);
     try {
       let researchContext = "";
-      const liveResearchRequired = webSearchToggle?.checked || requiresLiveResearch(promptText);
+      // Explicit project builds must not be redirected by a checked search toggle.
+      const explicitBuildRequest = isExplicitBuildRequest(promptText);
+      const liveResearchRequired = !explicitBuildRequest && (webSearchToggle?.checked || requiresLiveResearch(promptText));
       let researchUnavailable = false;
       if (liveResearchRequired) {
         try {
@@ -1196,6 +1198,10 @@
   function requiresLiveResearch(query) {
     const text = String(query || "");
     return /\b(latest|today|current|recent|breaking|news|this week|yesterday|2026|2025)\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|خبر|الأخبار|الأنباء|هذا الأسبوع|الأسبوع الحالي|الآن|حالياً|مستجدات/i.test(text);
+  }
+
+  function isExplicitBuildRequest(query) {
+    return /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم|بدي|اريد|أريد|i want).{0,120}(?:website|web site|site|landing page|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)|(?:website|web site|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|تطبيق|برنامج|منصة|متجر إلكتروني|متجر الكتروني|متجر).{0,120}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(String(query || ""));
   }
 
   async function searchWeb(query) {
@@ -1417,7 +1423,7 @@
 
     const latestUserText = [...history].reverse().find((item) => item.role === "user")?.content || "";
     const buildKind = detectTaskAgent(history);
-    const explicitBuildRequest = /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم|بدي|اريد|أريد|i want).{0,120}(?:website|web site|site|landing page|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)|(?:website|web site|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|تطبيق|برنامج|منصة|متجر إلكتروني|متجر الكتروني|متجر).{0,120}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(latestUserText);
+     const explicitBuildRequest = isExplicitBuildRequest(latestUserText);
     if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
       if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
       const projectBrief = latestUserText.slice(0, 12000);
