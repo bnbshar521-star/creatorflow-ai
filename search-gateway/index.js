@@ -78,14 +78,27 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({
-        service: "CreatorFlow shared search quota gateway",
-        status: "ready",
-        shardCount: SHARD_COUNT,
-        maxConcurrentPerShard: MAX_CONCURRENT_PER_SHARD,
-        maxConcurrentPerProvider: SHARD_COUNT * MAX_CONCURRENT_PER_SHARD,
-        maxReservationsPerSecondPerProvider: SHARD_COUNT * MAX_REQUESTS_PER_SECOND_PER_SHARD
-      });
+      try {
+        const id = env.GATE_SHARDS.idFromName("health-check:0");
+        const stub = env.GATE_SHARDS.get(id);
+        const response = await stub.fetch("https://quota-shard.internal/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "health" })
+        });
+        const shard = await response.json();
+        return json({
+          service: "CreatorFlow shared search quota gateway",
+          status: response.ok && shard?.ok ? "ready" : "degraded",
+          shardCount: SHARD_COUNT,
+          maxConcurrentPerShard: MAX_CONCURRENT_PER_SHARD,
+          maxConcurrentPerProvider: SHARD_COUNT * MAX_CONCURRENT_PER_SHARD,
+          maxReservationsPerSecondPerProvider: SHARD_COUNT * MAX_REQUESTS_PER_SECOND_PER_SHARD,
+          durableObject: { reachable: !!(response.ok && shard?.ok), activeLeases: shard?.active ?? null, shardCapacity: shard?.capacity ?? null }
+        }, response.ok && shard?.ok ? 200 : 503);
+      } catch {
+        return json({ service: "CreatorFlow shared search quota gateway", status: "degraded", durableObject: { reachable: false } }, 503);
+      }
     }
     if (request.method !== "POST" || !["/lease", "/release"].includes(url.pathname)) {
       return json({ error: "Not found" }, 404);
