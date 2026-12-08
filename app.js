@@ -1266,7 +1266,21 @@
       return settings.agent;
     }
     const latest = [...history].reverse().find((m) => m.role === "user");
-    const text = String(latest?.content || "").toLowerCase();
+    const text = String(latest?.content || "")
+      .normalize("NFKC")
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      .replace(/[،؛:,.!?؟]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    // Product features such as search, research, or news must not override a
+    // clear request to build software that includes those capabilities.
+    const buildAction = /\b(?:build|create|develop|make|implement|code|design|generate)\b|(?:ابني|ابن|أنشئ|انشئ|اعمل|برمج|نفذ|صمم|طور|جهز|بدي|اريد)/i;
+    const softwareProduct = /\b(?:website|web site|web app|mobile app|application|app|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\b|(?:موقع|صفحة ويب|تطبيق|برنامج|برامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|أداة بحث|اداة بحث|منصة بحث)/i;
+    if (buildAction.test(text) && softwareProduct.test(text)) {
+      if (/\b(?:website|web site|landing page|portfolio site)\b|(?:موقع|صفحة ويب|صفحة هبوط)/i.test(text)) return "website_builder";
+      return "app_builder";
+    }
     // Route commerce creation to the App Builder, but keep marketing/copy requests in the e-commerce specialist.
     const commerceBuildIntent = /(?:build|create|develop|make|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|بدي|اريد|أريد|i want).{0,120}(?:e.?commerce|online store|shopping cart|checkout|inventory|order management|store|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(text);
     const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(text);
