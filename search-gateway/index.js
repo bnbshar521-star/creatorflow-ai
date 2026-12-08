@@ -81,21 +81,38 @@ export default {
       try {
         const id = env.GATE_SHARDS.idFromName("health-check:0");
         const stub = env.GATE_SHARDS.get(id);
+        const leaseResponse = await stub.fetch("https://quota-shard.internal/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "acquire", ttlMs: 5000 })
+        });
+        const lease = await leaseResponse.json().catch(() => ({}));
+        let released = false;
+        if (leaseResponse.ok && lease?.leaseId) {
+          const releaseResponse = await stub.fetch("https://quota-shard.internal/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "release", leaseId: lease.leaseId })
+          });
+          const release = await releaseResponse.json().catch(() => ({}));
+          released = !!(releaseResponse.ok && release?.released);
+        }
         const response = await stub.fetch("https://quota-shard.internal/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "health" })
         });
         const shard = await response.json();
+        const ready = !!(leaseResponse.ok && lease?.leaseId && released && response.ok && shard?.ok);
         return json({
           service: "CreatorFlow shared search quota gateway",
-          status: response.ok && shard?.ok ? "ready" : "degraded",
+          status: ready ? "ready" : "degraded",
           shardCount: SHARD_COUNT,
           maxConcurrentPerShard: MAX_CONCURRENT_PER_SHARD,
           maxConcurrentPerProvider: SHARD_COUNT * MAX_CONCURRENT_PER_SHARD,
           maxReservationsPerSecondPerProvider: SHARD_COUNT * MAX_REQUESTS_PER_SECOND_PER_SHARD,
-          durableObject: { reachable: !!(response.ok && shard?.ok), activeLeases: shard?.active ?? null, shardCapacity: shard?.capacity ?? null }
-        }, response.ok && shard?.ok ? 200 : 503);
+          durableObject: { reachable: !!(response.ok && shard?.ok), lease_roundtrip: !!(leaseResponse.ok && lease?.leaseId && released), activeLeases: shard?.active ?? null, shardCapacity: shard?.capacity ?? null }
+        }, ready ? 200 : 503);
       } catch {
         return json({ service: "CreatorFlow shared search quota gateway", status: "degraded", durableObject: { reachable: false } }, 503);
       }
