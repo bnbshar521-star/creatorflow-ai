@@ -22,11 +22,29 @@ test("shared gateway lease is released even if the provider fails", async () => 
   await assert.rejects(() => withSharedProviderLease(binding, "Bing", async () => { throw new Error("provider down"); }), /provider down/);
   assert.equal(released, true);
 });
-test("capacity rejection prevents provider execution", async () => {
+test("brief shared capacity contention is retried before provider execution", async () => {
+  let attempts = 0;
+  const binding = { fetch: async (url) => {
+    if (url.endsWith("/lease")) {
+      attempts++;
+      if (attempts < 3) return new Response(JSON.stringify({ ok: false, code: "PROVIDER_CAPACITY", retryAfterMs: 1 }), { status: 429 });
+      return Response.json({ ok: true, shard: 1, leaseId: "123e4567-e89b-12d3-a456-426614174000" });
+    }
+    return Response.json({ ok: true });
+  }};
+  assert.equal(await withSharedProviderLease(binding, "Brave", async () => "results"), "results");
+  assert.equal(attempts, 3);
+});
+test("persistent capacity rejection prevents provider execution", async () => {
   let called = false;
-  const binding = { fetch: async () => new Response(JSON.stringify({ ok: false, code: "PROVIDER_CAPACITY" }), { status: 429 }) };
+  let attempts = 0;
+  const binding = { fetch: async () => {
+    attempts++;
+    return new Response(JSON.stringify({ ok: false, code: "PROVIDER_CAPACITY", retryAfterMs: 1 }), { status: 429 });
+  }};
   await assert.rejects(() => withSharedProviderLease(binding, "Brave", async () => { called = true; }), error => error.code === "PROVIDER_CAPACITY");
   assert.equal(called, false);
+  assert.equal(attempts, 3);
 });
 test("missing shared binding preserves local fallback behavior", async () => {
   assert.equal(await withSharedProviderLease(null, "Mojeek", async () => "local"), "local");
