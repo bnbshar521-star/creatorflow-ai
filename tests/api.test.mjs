@@ -279,6 +279,48 @@ test("Live research fails over from unavailable Tavily to Google Search", async 
   }
 });
 
+test("Live research uses Google Web HTML as a verified fallback when API and aggregators are unavailable", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("/auth/v1/user")) {
+      return Response.json({ id: "test-user", app_metadata: { provider: "google" } });
+    }
+    if (url.includes("searx.space/data/instances.json")) throw new Error("registry unavailable");
+    if (url.includes("html.duckduckgo.com/html/") || url.includes("lite.duckduckgo.com/lite/")) {
+      return new Response("<html><body>No matching public results</body></html>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+      });
+    }
+    if (url.includes("google.com/search")) {
+      return new Response('<html><body><a href="https://example.com/google-web"><h3>Google Web result</h3></a><div class="VwiC3b">A useful search excerpt.</div></body></html>', {
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+      });
+    }
+    if (url === "https://example.com/google-web") return verifiedArticle("Google Web result");
+    if (url.includes("bing.com/search") || url.includes("search.brave.com/search") || url.includes("mojeek.com/search")) {
+      throw new Error("search provider unavailable");
+    }
+    throw new Error("Unexpected fetch: " + url);
+  };
+  try {
+    const response = await researchPost({ request: request("/api/research", {
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
+      body: JSON.stringify({ query: "explain quantum computing" })
+    }), env: {} });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.provider, "Google Web (HTML)");
+    assert.equal(data.results[0].title, "Google Web result");
+    assert.ok(calls.some((url) => url.includes("google.com/search")));
+    assert.ok(calls.includes("https://example.com/google-web"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Live research returns an explicit no-verified-sources error when index and public search are empty", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
