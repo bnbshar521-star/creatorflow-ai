@@ -540,27 +540,28 @@ async function writeVerifiedSearchCache(db, query, provider, results) {
 
 // Short edge cache for verified non-news results only. Live-news queries bypass it.
 const EDGE_SEARCH_CACHE_TTL_SECONDS = 180;
-async function edgeSearchCacheKey(query) {
+async function edgeSearchCacheKey(query, requestUrl) {
   const normalized = searchCacheKey(query);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('creatorflow-search-v1:' + normalized));
   const hash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
-  return new Request('https://creatorflow-ai-at6.pages.dev/__search-cache/' + hash, { method: 'GET' });
+  const origin = new URL(requestUrl).origin;
+  return new Request(origin + '/__search-cache/' + hash, { method: 'GET' });
 }
-async function readEdgeSearchCache(query) {
+async function readEdgeSearchCache(query, requestUrl) {
   try {
     if (!globalThis.caches || !caches.default) return null;
-    const response = await caches.default.match(await edgeSearchCacheKey(query));
+    const response = await caches.default.match(await edgeSearchCacheKey(query, requestUrl));
     if (!response) return null;
     const payload = await response.json();
     if (!Array.isArray(payload?.results) || !payload.results.length || payload.results.some(item => item?.verificationStatus !== 'page_fetched_content_extracted' || !isCachedHttpsUrl(item.url))) return null;
     return payload;
   } catch { return null; }
 }
-async function writeEdgeSearchCache(query, payload) {
+async function writeEdgeSearchCache(query, payload, requestUrl) {
   try {
     if (!globalThis.caches || !caches.default || !Array.isArray(payload?.results) || !payload.results.length) return false;
     const response = new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=' + EDGE_SEARCH_CACHE_TTL_SECONDS + ', s-maxage=' + EDGE_SEARCH_CACHE_TTL_SECONDS } });
-    await caches.default.put(await edgeSearchCacheKey(query), response);
+    await caches.default.put(await edgeSearchCacheKey(query, requestUrl), response);
     return true;
   } catch { return false; }
 }
@@ -706,7 +707,7 @@ async function runResearchPost({ request, env }) {
 
   // Only previously publisher-verified non-news results may be served from edge cache.
   if (!currentNews) {
-    const edgeCached = await readEdgeSearchCache(query);
+    const edgeCached = await readEdgeSearchCache(query, request.url);
     if (edgeCached) return reply({ ...edgeCached, provider: 'CreatorFlow edge cache', cached: true, cacheTtlSeconds: EDGE_SEARCH_CACHE_TTL_SECONDS }, 200, origin);
   }
 
@@ -1140,7 +1141,7 @@ async function runResearchPost({ request, env }) {
       freshnessPolicy: isCurrentNewsQuery(query) ? "News queries: dated pages from the last 30 days only." : "Page content fetched; publication dates shown when available.",
       rejectedCandidates: Math.max(0, candidates.length - results.length)
     };
-    if (!currentNews) await writeEdgeSearchCache(query, responsePayload);
+    if (!currentNews) await writeEdgeSearchCache(query, responsePayload, request.url);
     return reply(responsePayload, 200, origin);
   }
   return reply({
