@@ -538,6 +538,32 @@ async function writeVerifiedSearchCache(db, query, provider, results) {
   return true;
 }
 
+// Short edge cache for verified non-news results only. Live-news queries bypass it.
+const EDGE_SEARCH_CACHE_TTL_SECONDS = 180;
+async function edgeSearchCacheKey(query) {
+  const normalized = searchCacheKey(query);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('creatorflow-search-v1:' + normalized));
+  const hash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+  return new Request('https://creatorflow-ai-at6.pages.dev/__search-cache/' + hash, { method: 'GET' });
+}
+async function readEdgeSearchCache(query) {
+  try {
+    if (!globalThis.caches || !caches.default) return null;
+    const response = await caches.default.match(await edgeSearchCacheKey(query));
+    if (!response) return null;
+    const payload = await response.json();
+    if (!Array.isArray(payload?.results) || !payload.results.length || payload.results.some(item => item?.verificationStatus !== 'page_fetched_content_extracted' || !isCachedHttpsUrl(item.url))) return null;
+    return payload;
+  } catch { return null; }
+}
+async function writeEdgeSearchCache(query, payload) {
+  try {
+    if (!globalThis.caches || !caches.default || !Array.isArray(payload?.results) || !payload.results.length) return false;
+    const response = new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=' + EDGE_SEARCH_CACHE_TTL_SECONDS + ', s-maxage=' + EDGE_SEARCH_CACHE_TTL_SECONDS } });
+    await caches.default.put(await edgeSearchCacheKey(query), response);
+    return true;
+  } catch { return false; }
+}
 function metaValue(html, key) {
   const wanted = key.toLowerCase();
   const tags = String(html || "").match(/<meta\b[^>]*>/gi) || [];
@@ -660,7 +686,7 @@ async function verifySearchResults(items, query, diagnostics = null) {
   return checked.filter(Boolean);
 }
 
-export async function onRequestPost({ request, env }) {
+async function runResearchPost({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return reply({ error: "Origin not allowed." }, 403, origin);
   const auth = await googleUser(request);
@@ -677,6 +703,12 @@ export async function onRequestPost({ request, env }) {
   let provider = "";
 
   const currentNews = isCurrentNewsQuery(query);
+
+  // Only previously publisher-verified non-news results may be served from edge cache.
+  if (!currentNews) {
+    const edgeCached = await readEdgeSearchCache(query);
+    if (edgeCached) return reply({ ...edgeCached, provider: 'CreatorFlow edge cache', cached: true, cacheTtlSeconds: EDGE_SEARCH_CACHE_TTL_SECONDS }, 200, origin);
+  }
 
   // Reuse only recently verified non-news results. Current-news queries always
   // go to live discovery and are never answered from this cache.
@@ -1101,13 +1133,15 @@ export async function onRequestPost({ request, env }) {
         if (!currentNews) await writeVerifiedSearchCache(env.SEARCH_DB, query, provider, results);
       } catch { providerFailures.push("Verified results could not be stored in the internal search layer."); }
     }
-    return reply({
+    const responsePayload = {
       provider,
       results,
       checkedAt: new Date().toISOString(),
       freshnessPolicy: isCurrentNewsQuery(query) ? "News queries: dated pages from the last 30 days only." : "Page content fetched; publication dates shown when available.",
       rejectedCandidates: Math.max(0, candidates.length - results.length)
-    }, 200, origin);
+    };
+    if (!currentNews) await writeEdgeSearchCache(query, responsePayload);
+    return reply(responsePayload, 200, origin);
   }
   return reply({
     error: "No source pages passed content and date verification. No unverified results are being presented.",
@@ -1118,4 +1152,31 @@ export async function onRequestPost({ request, env }) {
     attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Google Web HTML (best-effort; may be blocked)", "Bing Web", "Brave Search", "Mojeek", "GDELT News API (7-day window)", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
+}
+
+// Coalesce duplicate in-flight requests for one authenticated session within an isolate.
+// This is an optimization, not a global lock or a guarantee of 100k unique searches.
+const inFlightResearch = new Map();
+export async function onRequestPost(context) {
+  let body;
+  try { body = await context.request.clone().json(); } catch { return runResearchPost(context); }
+  const query = typeof body?.query === 'string' ? body.query.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+  const authorization = context.request.headers.get('Authorization') || '';
+  if (query.length < 3 || query.length > 400 || !authorization.startsWith('Bearer ')) return runResearchPost(context);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(authorization));
+  const tokenKey = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+  const key = tokenKey + ':' + query;
+  const existing = inFlightResearch.get(key);
+  if (existing) {
+    const shared = await existing;
+    const data = await shared.clone().json().catch(() => null);
+    return data ? reply(data, shared.status, context.request.headers.get('Origin') || '') : shared;
+  }
+  const pending = runResearchPost(context);
+  inFlightResearch.set(key, pending);
+  try {
+    const response = await pending;
+    const data = await response.clone().json().catch(() => null);
+    return data ? reply(data, response.status, context.request.headers.get('Origin') || '') : response;
+  } finally { inFlightResearch.delete(key); }
 }
