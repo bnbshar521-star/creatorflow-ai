@@ -84,7 +84,10 @@ export async function onRequestGet({ request, env }) {
       max_concurrent_providers_per_isolate: 2,
       circuit_breaker: true,
       circuit_cooldown_ms: 30000,
-      shared_global_rate_limit: false
+      shared_global_rate_limit: !!env.SEARCH_GATEWAY,
+      shared_gateway_shards: env.SEARCH_GATEWAY ? 16 : 0,
+      max_concurrent_per_provider: env.SEARCH_GATEWAY ? 64 : null,
+      max_reservations_per_second_per_provider: env.SEARCH_GATEWAY ? 320 : null
     },
     search_index_documents: searchIndexDocuments,
     search_sources: searchSourceMetrics ? {

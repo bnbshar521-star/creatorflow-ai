@@ -8,8 +8,21 @@ import { createSearchProviderGateway } from "../lib/search-provider-gateway.js";
 // Per-isolate provider guard. This is not a distributed/global quota.
 const SEARCH_PROVIDER_CONCURRENCY = 2;
 const providerGateway = createSearchProviderGateway({ failureLimit: 3, cooldownMs: 30000 });
+let activeSharedSearchGateway = null;
+let publicSearxRegistryCache = { expiresAt: 0, instances: [] };
+
+import { withSharedProviderLease } from "../lib/shared-search-gateway.js";
+
 async function runProviderPool(tasks, concurrency = SEARCH_PROVIDER_CONCURRENCY) {
-  return providerGateway.run(tasks, { concurrency });
+  const guardedTasks = tasks.map(task => ({
+    name: task.name,
+    run: () => {
+      // Fan-out coordinators reserve capacity only for their child provider calls.
+      if (/rotation$|^Configured SearXNG$/.test(String(task.name || ""))) return task.run();
+      return withSharedProviderLease(activeSharedSearchGateway, task.name, task.run);
+    }
+  }));
+  return providerGateway.run(guardedTasks, { concurrency });
 }
 async function getPublicSearxInstances(limit = 2) {
   if (publicSearxRegistryCache.expiresAt > Date.now()) {
@@ -1164,6 +1177,7 @@ async function runResearchPost({ request, env }) {
 // This is an optimization, not a global lock or a guarantee of 100k unique searches.
 const inFlightResearch = new Map();
 export async function onRequestPost(context) {
+  activeSharedSearchGateway = context.env?.SEARCH_GATEWAY || null;
   let body;
   try { body = await context.request.clone().json(); } catch { return runResearchPost(context); }
   const query = typeof body?.query === 'string' ? body.query.trim().replace(/\s+/g, ' ').toLowerCase() : '';
