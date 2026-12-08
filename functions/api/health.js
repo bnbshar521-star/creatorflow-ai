@@ -100,7 +100,8 @@ export async function onRequestGet({ request, env }) {
       max_concurrent_per_provider: env.SEARCH_GATEWAY ? 64 : null,
       max_reservations_per_second_per_provider: env.SEARCH_GATEWAY ? 320 : null,
       shared_gateway_status: sharedGatewayHealth?.status || (env.SEARCH_GATEWAY ? "unknown" : "not_configured"),
-      durable_object_reachable: sharedGatewayHealth?.durableObject?.reachable ?? false
+      durable_object_reachable: sharedGatewayHealth?.durableObject?.reachable ?? false,
+      shared_gateway_lease_roundtrip: sharedGatewayHealth?.durableObject?.lease_roundtrip ?? false
     },
     search_index_documents: searchIndexDocuments,
     search_sources: searchSourceMetrics ? {
