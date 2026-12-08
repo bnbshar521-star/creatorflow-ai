@@ -99,8 +99,8 @@ export function detectAgent(text) {
   // First identify the requested ACTION. Product features such as "search",
   // "news", or "research" must not override a request to BUILD an app that
   // happens to contain those features.
-  const buildVerb = /\b(?:build|create|develop|implement|code|make|design|generate)\b|(?:ابني|ابنِ|أنشئ|انشئ|اعمل|برمج|نفذ|نفّذ|صمّم|صمم|طوّر|طور|جهّز|جهز)/i.test(value);
-  const softwareObject = /\b(?:website|web site|web app|mobile app|application|app|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\b|(?:موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|منصة بحث|إدارة المشاريع|ادارة المشاريع)/i.test(value);
+  const buildVerb = /\b(?:build|create|develop|implement|code|make|design|generate|write)\b|(?:ابني|ابن|أنشئ|انشئ|اعمل|برمج|نفذ|صمم|طوّر|طور|جهز|بدي|اريد|أريد)/i.test(value);
+  const softwareObject = /\b(?:website|web site|web app|mobile app|application|app|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\b|(?:موقع|صفحة ويب|تطبيق|برنامج|برامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|أداة بحث|اداة بحث|منصة بحث|إدارة المشاريع|ادارة المشاريع)/i.test(value);
   const designOnly = /\b(?:logo|poster|banner|illustration|brand identity|mockup|wireframe|design system)\b|(?:شعار|ملصق|بوستر|بانر|رسم توضيحي|هوية بصرية|وايرفريم)/i.test(value);
   const commerceIntent = /(full[ -]?stack|e[ -]?commerce|online store|shopping cart|checkout|inventory|order management|متجر إلكتروني|متجر الكتروني|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i.test(value);
   const commerceStrategyIntent = /(marketing strategy|marketing campaign|sales copy|product description|تسويق|حملة تسويقية|وصف منتج)/i.test(value);
