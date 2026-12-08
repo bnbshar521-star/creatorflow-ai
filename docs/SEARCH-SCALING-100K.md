@@ -1,26 +1,24 @@
-# Search scaling foundation: 100,000 concurrent users
+# Search scaling: shared provider quota gateway
 
-## Implemented layers
-- Cloudflare edge cache stores publisher-verified non-news results for 180 seconds.
-- Identical in-flight searches from the same authenticated session are coalesced within one Worker isolate.
-- A provider gateway bounds upstream fan-out to two active provider tasks per isolate.
-- Provider circuit breakers open after three consecutive failures and cool down for 30 seconds before retrying.
-- The public SearXNG health registry is cached in isolate memory for 10 minutes; only a small number of instances are queried per request.
-- Publisher RSS checks and HTML-search fallbacks also use the bounded provider pool.
-- Current-news requests remain live and continue to require publisher-page content and publication-date verification.
+## Deployed shared gateway
+- A separate Cloudflare Worker named `creatorflow-search-gateway` owns a sharded Durable Object namespace.
+- The gateway uses 16 independently named Durable Object shards per provider, avoiding one global hot object.
+- Each shard allows up to 4 active leases and 20 lease reservations per second. The nominal per-provider ceiling is therefore 64 concurrent leases and 320 reservations/second across the 16 shards.
+- The gateway probes up to 4 shards per lease request. When capacity is full it rejects reservations instead of silently adding unbounded upstream load.
+- Leases expire after 15 seconds by default and are explicitly released after the provider request; expiry is a recovery safety net.
+- Provider requests through Pages Functions use a service binding to this shared gateway. The existing per-isolate limiter and circuit breaker remain as a second protective layer.
 
-## Critical distinction
-The provider gateway and circuit breakers are per-isolate, not a globally coordinated quota. Cloudflare can run many isolates/locations, so total upstream concurrency can still multiply with traffic. This implementation improves burst behavior and avoids repeatedly hitting known-bad providers, but it does not yet provide a distributed global provider quota, nor prove 100,000 concurrent searches.
+## Important limitations
+- The 64 concurrent / 320 reservations-per-second figures are configured admission ceilings per provider, not tested throughput or a guarantee that upstream sources accept that rate.
+- Random shard probing can temporarily reject when selected shards are full even if another shard has spare capacity; this trades some utilization for bounded coordination overhead.
+- Public SearXNG instances are community-operated and cannot be treated as guaranteed capacity. Provider terms, rate limits, and reliability still apply.
+- This is not proof of 100,000 concurrent unique searches. The system will shed excess provider work rather than overwhelm upstreams.
 
-## Remaining production work
-1. Deploy a dedicated shared Search Gateway with provider-specific global concurrency/rate limits, bounded queues, circuit breakers, and provider contracts/quotas. Public SearXNG instances must remain best-effort fallback, not assumed capacity.
-2. Add Cloudflare WAF/rate limiting and abuse protection to /api/research.
-3. Use Queues for background indexing/refresh and avoid running crawl/index work in the synchronous user-search path.
-4. Add provider and request telemetry: request rate, cache hit ratio, provider 429/5xx, open-circuit counts, verification success, p50/p95/p99 latency, and cost.
-5. Load-test in stages at 1k, 10k, then 100k concurrent clients, with both repeated and unique queries. Do not advertise readiness until the tests pass.
+## Validation still required
+1. Verify the Pages production deployment has the `SEARCH_GATEWAY` service binding and `/api/health` reports `shared_global_rate_limit: true`.
+2. Run lease/release integration tests against the deployed gateway, including concurrent reservations and expiry recovery.
+3. Load-test repeated and unique queries at 1k, 10k, and 100k clients. Measure 429 admission rate, p50/p95/p99 latency, provider 429/5xx, cache hits, and cost.
+4. Tune per-provider limits only against provider terms and measured capacity.
 
 ## Capacity math
-Concurrency is not request rate. 100,000 users each searching once over 60 seconds is about 1,667 incoming searches/second. If all search within one second, it is 100,000 searches/second. Unique fresh searches cannot be made unlimited by open-source software; upstream provider quotas and compute capacity remain hard constraints.
-
-## Rollout
-The bounded provider gateway is isolated on branch feat/distributed-search-gateway. It has not been merged or deployed. CI and production smoke tests must pass before rollout. No 100k-capacity or 2–7 second SLA is claimed.
+100,000 simultaneous users does not mean 100,000 external searches per second unless they all search in the same second. At 100k unique cold searches/second, this gateway will deliberately cap provider admission and return capacity pressure; it is not an unlimited search engine.
