@@ -59,6 +59,17 @@ export async function onRequestGet({ request, env }) {
     }
   }
 
+  let sharedGatewayHealth = null;
+  if (env.SEARCH_GATEWAY) {
+    try {
+      const gatewayResponse = await env.SEARCH_GATEWAY.fetch("https://search-gateway.internal/health");
+      sharedGatewayHealth = await gatewayResponse.json().catch(() => null);
+      if (!gatewayResponse.ok) sharedGatewayHealth = { status: "degraded" };
+    } catch {
+      sharedGatewayHealth = { status: "unreachable" };
+    }
+  }
+
   const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
@@ -80,14 +91,16 @@ export async function onRequestGet({ request, env }) {
     status,
     checks,
     search_gateway: {
-      mode: "bounded_per_isolate",
+      mode: env.SEARCH_GATEWAY ? "shared_sharded_durable_objects" : "bounded_per_isolate",
       max_concurrent_providers_per_isolate: 2,
       circuit_breaker: true,
       circuit_cooldown_ms: 30000,
       shared_global_rate_limit: !!env.SEARCH_GATEWAY,
       shared_gateway_shards: env.SEARCH_GATEWAY ? 16 : 0,
       max_concurrent_per_provider: env.SEARCH_GATEWAY ? 64 : null,
-      max_reservations_per_second_per_provider: env.SEARCH_GATEWAY ? 320 : null
+      max_reservations_per_second_per_provider: env.SEARCH_GATEWAY ? 320 : null,
+      shared_gateway_status: sharedGatewayHealth?.status || (env.SEARCH_GATEWAY ? "unknown" : "not_configured"),
+      durable_object_reachable: sharedGatewayHealth?.durableObject?.reachable ?? false
     },
     search_index_documents: searchIndexDocuments,
     search_sources: searchSourceMetrics ? {
