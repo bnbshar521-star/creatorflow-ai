@@ -228,31 +228,55 @@ function parseGoogleWebResults(html) {
   return results;
 }
 
+async function searchGoogleWebHtml(query) {
+  const url = new URL("https://www.google.com/search");
+  url.searchParams.set("q", query);
+  url.searchParams.set("num", "10");
+  const response = await fetch(url, {
+    headers: {
+      "Accept": "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9",
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    },
+    signal: AbortSignal.timeout(6500)
+  });
+  if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
+    throw new Error("Google Web HTML returned HTTP " + response.status);
+  }
+  const results = parseGoogleWebResults(await response.text());
+  if (!results.length) throw new Error("Google Web HTML returned no parseable results");
+  return results;
+}
+
 async function searchHtmlFallbacks(query) {
   const providers = [
-    { name: "Google Web (HTML)", base: "https://www.google.com/search", parse: parseGoogleWebResults },
+    { name: "Google Web (HTML)", run: () => searchGoogleWebHtml(query) },
     { name: "Bing Web", base: "https://www.bing.com/search" },
     { name: "Brave Search", base: "https://search.brave.com/search" },
     { name: "Mojeek", base: "https://www.mojeek.com/search" }
   ];
   const attempts = await Promise.all(providers.map(async (provider) => {
     try {
-      const url = new URL(provider.base);
-      url.searchParams.set("q", query);
-      url.searchParams.set("num", "10");
-      const response = await fetch(url, {
-        headers: {
-          "Accept": "text/html,application/xhtml+xml",
-          "Accept-Language": "en-US,en;q=0.9",
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        },
-        signal: AbortSignal.timeout(6500)
-      });
-      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
-        throw new Error("HTTP " + response.status);
+      let found;
+      if (provider.run) {
+        found = await provider.run();
+      } else {
+        const url = new URL(provider.base);
+        url.searchParams.set("q", query);
+        url.searchParams.set("num", "10");
+        const response = await fetch(url, {
+          headers: {
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "en-US,en;q=0.9",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+          },
+          signal: AbortSignal.timeout(6500)
+        });
+        if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
+          throw new Error("HTTP " + response.status);
+        }
+        found = parseHtmlSearchResults(await response.text(), provider.base);
       }
-      const html = await response.text();
-      const found = provider.parse ? provider.parse(html) : parseHtmlSearchResults(html, provider.base);
       return found.length ? { name: provider.name, results: found } : { name: provider.name, error: "No parseable results (possibly blocked or challenge page)" };
     } catch (error) {
       return { name: provider.name, error: String(error?.message || error) };
@@ -678,6 +702,7 @@ export async function onRequestPost({ request, env }) {
     ].map(value => { let base = value.trim(); while (base.endsWith("/")) base = base.slice(0, -1); return base; }).filter(Boolean);
     // The previous current-news fast path bypassed configured APIs completely.
     const discoveryTasks = [
+      { name: "Google Web HTML", run: () => searchGoogleWebHtml(query) },
       { name: "Google News RSS", run: () => searchGoogleNewsRss(query) },
       { name: "Bing News RSS", run: () => searchBingNewsRss(query) },
       { name: "GDELT News API", run: () => searchGdeltNews(query) }
@@ -875,6 +900,14 @@ export async function onRequestPost({ request, env }) {
 
   const googleKey = env.GOOGLE_SEARCH_API_KEY || env.GOOGLE_CSE_API_KEY;
   const googleEngine = env.GOOGLE_SEARCH_ENGINE_ID || env.GOOGLE_CSE_ID;
+  if (!candidates.length && !currentNews) {
+    try {
+      candidates = await searchGoogleWebHtml(query);
+      provider = "Google Web (HTML)";
+    } catch {
+      providerFailures.push("Google Web HTML search was blocked or returned no usable results.");
+    }
+  }
   if (!candidates.length && googleKey && googleEngine) {
     try {
       const url = new URL("https://www.googleapis.com/customsearch/v1");
