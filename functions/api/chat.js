@@ -94,6 +94,16 @@ const AGENTS = {
   }
 };
 
+export function isExplicitSoftwareBuildRequest(text) {
+  const value = String(text || "").normalize("NFKC").toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[،؛:,.!?؟]+/g, " ").replace(/\s+/g, " ").trim();
+  const buildVerb = /\b(?:build|create|develop|implement|code|make|design|generate|write)\b|(?:ابني|ابن|أنشئ|انشئ|اعمل|برمج|نفذ|صمم|طوّر|طور|جهز|بدي|اريد|أريد)/i.test(value);
+  const softwareObject = /\b(?:website|web site|web app|mobile app|application|app|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\b|(?:موقع|صفحة ويب|تطبيق|برنامج|برامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|أداة بحث|اداة بحث|منصة بحث)/i.test(value);
+  const designOnly = /\b(?:logo|poster|banner|illustration|brand identity|mockup|wireframe|design system)\b|(?:شعار|ملصق|بوستر|بانر|رسم توضيحي|هوية بصرية|وايرفريم)/i.test(value);
+  return buildVerb && softwareObject && !designOnly;
+}
+
 export function detectAgent(text) {
   const value = String(text || "").normalize("NFKC").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "");
   // First identify the requested ACTION. Product features such as "search",
@@ -428,7 +438,9 @@ export async function onRequestPost({ request, env }) {
       independentAgents.results.intent_understanding = intentOutcome.value;
       independentAgents.used.push("intent_understanding");
       // Let the intent agent refine automatic routing using its structured interpretation.
-      if (!hasManualAgent && intentOutcome.value?.result && typeof intentOutcome.value.result === "object") {
+      // The user's explicit build action outranks a secondary "search/news" feature.
+      if (!hasManualAgent && !isExplicitSoftwareBuildRequest(latestUserMessage) &&
+          intentOutcome.value?.result && typeof intentOutcome.value.result === "object") {
         const intentResult = intentOutcome.value.result;
         const intentText = [
           intentResult.primary_intent,
