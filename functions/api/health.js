@@ -79,6 +79,13 @@ export async function onRequestGet({ request, env }) {
     service: "CreatorFlow AI",
     status,
     checks,
+    search_gateway: {
+      mode: "bounded_per_isolate",
+      max_concurrent_providers_per_isolate: 2,
+      circuit_breaker: true,
+      circuit_cooldown_ms: 30000,
+      shared_global_rate_limit: false
+    },
     search_index_documents: searchIndexDocuments,
     search_sources: searchSourceMetrics ? {
       total: Number(searchSourceMetrics.total) || 0,
