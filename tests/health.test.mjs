@@ -18,6 +18,9 @@ test("health reports configured bindings without exposing secret values", async 
   assert.equal(response.status, 200);
   assert.equal(body.status, "ready");
   assert.equal(body.search_index_documents, 3);
+  assert.equal(body.search_gateway.mode, "bounded_per_isolate");
+  assert.equal(body.search_gateway.max_concurrent_providers_per_isolate, 2);
+  assert.equal(body.search_gateway.shared_global_rate_limit, false);
   assert.equal(body.checks.search_index_readable, true);
   assert.equal(body.checks.search_index_populated, true);
   assert.equal(body.checks.supabase_service_role_secret, true);

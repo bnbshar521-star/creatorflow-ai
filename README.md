@@ -16,3 +16,7 @@
 
 ## Search scaling status
 See [docs/SEARCH-SCALING-100K.md](docs/SEARCH-SCALING-100K.md) for the initial edge-cache and request-coalescing layer and the remaining 100k-concurrency requirements. This is not a load-test result or an unlimited-capacity guarantee.
+
+
+## Search gateway status
+The current research route has bounded provider fan-out and per-isolate circuit breakers. This is a protective first layer, not a shared global provider quota or a 100,000-concurrent-search certification. See `docs/SEARCH-SCALING-100K.md` for remaining distributed gateway, queue, rate-limit, and load-test work.
