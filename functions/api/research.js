@@ -192,8 +192,45 @@ function parseHtmlSearchResults(html, baseUrl) {
   return results;
 }
 
+function parseGoogleWebResults(html) {
+  const results = [];
+  const source = String(html || "");
+  // Google result titles are commonly rendered as an h3 inside the result link.
+  // Consent and challenge pages naturally produce no results and trigger fallback.
+  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  for (const match of anchors) {
+    const attrs = match[1] || "";
+    const body = match[2] || "";
+    if (!/<h3\\b/i.test(body)) continue;
+    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let url;
+    try {
+      url = new URL(decodeHtml(href), "https://www.google.com");
+      if (/^(?:www\\.)?google\\./i.test(url.hostname)) {
+        const destination = url.searchParams.get("q") || url.searchParams.get("url") || url.searchParams.get("uddg");
+        if (!destination) continue;
+        url = new URL(destination);
+      }
+    } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol)) continue;
+    const host = url.hostname.toLowerCase();
+    if (/(^|\\.)google\\./i.test(host) || /(^|\\.)(?:gstatic|googleusercontent)\\.com$/i.test(host)) continue;
+    if (/\\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\\?)/i.test(url.pathname)) continue;
+    const title = stripHtml(body.match(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/i)?.[1] || "").slice(0, 240);
+    if (title.length < 5 || results.some(item => item.url === url.href)) continue;
+    const parentStart = Math.max(0, match.index - 900);
+    const parent = source.slice(parentStart, Math.min(source.length, match.index + match[0].length + 1500));
+    const snippet = parent.match(/<(?:div|span)\\b[^>]*class\\s*=\\s*["'][^"']*(?:VwiC3b|aCOpRe|yXK7lf|IsZvec)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:div|span)>/i)?.[1] || "";
+    results.push({ title, url: url.href, content: stripHtml(snippet).slice(0, 1200), publishedDate: "" });
+    if (results.length >= 8) break;
+  }
+  return results;
+}
+
 async function searchHtmlFallbacks(query) {
   const providers = [
+    { name: "Google Web (HTML)", base: "https://www.google.com/search", parse: parseGoogleWebResults },
     { name: "Bing Web", base: "https://www.bing.com/search" },
     { name: "Brave Search", base: "https://search.brave.com/search" },
     { name: "Mojeek", base: "https://www.mojeek.com/search" }
@@ -202,19 +239,21 @@ async function searchHtmlFallbacks(query) {
     try {
       const url = new URL(provider.base);
       url.searchParams.set("q", query);
+      url.searchParams.set("num", "10");
       const response = await fetch(url, {
         headers: {
           "Accept": "text/html,application/xhtml+xml",
           "Accept-Language": "en-US,en;q=0.9",
-          "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowSearch/1.0)"
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         },
         signal: AbortSignal.timeout(6500)
       });
-      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
+      if (!response.ok || !/text\\/html|application\\/xhtml/i.test(response.headers.get("content-type") || "")) {
         throw new Error("HTTP " + response.status);
       }
-      const found = parseHtmlSearchResults(await response.text(), provider.base);
-      return found.length ? { name: provider.name, results: found } : { name: provider.name, error: "No parseable results" };
+      const html = await response.text();
+      const found = provider.parse ? provider.parse(html) : parseHtmlSearchResults(html, provider.base);
+      return found.length ? { name: provider.name, results: found } : { name: provider.name, error: "No parseable results (possibly blocked or challenge page)" };
     } catch (error) {
       return { name: provider.name, error: String(error?.message || error) };
     }
@@ -1043,7 +1082,7 @@ export async function onRequestPost({ request, env }) {
     provider: provider || "none",
     provider_failures: providerFailures.slice(0, 12),
     verification_diagnostics: verificationDiagnostics,
-    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Bing Web", "Brave Search", "Mojeek", "GDELT News API (7-day window)", "Google News RSS", "Bing News RSS"],
+    attempted_sources: ["Tavily (if configured)", "Google Programmable Search (if configured)", "SearXNG", "DuckDuckGo", "Google Web HTML (best-effort; may be blocked)", "Bing Web", "Brave Search", "Mojeek", "GDELT News API (7-day window)", "Google News RSS", "Bing News RSS"],
     checkedAt: new Date().toISOString()
   }, 502, origin);
 }
