@@ -2,6 +2,78 @@ const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
 const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
 
+
+// Per-isolate provider gateway: bounds fan-out and temporarily skips providers
+// that repeatedly fail. This is deliberately not presented as a global quota;
+// a distributed gateway/rate limiter and provider capacity are still required.
+const SEARCH_PROVIDER_CONCURRENCY = 2;
+const PROVIDER_CIRCUIT_FAILURE_LIMIT = 3;
+const PROVIDER_CIRCUIT_COOLDOWN_MS = 30000;
+const providerCircuitState = new Map();
+let publicSearxRegistryCache = { expiresAt: 0, instances: [] };
+
+async function runProviderPool(tasks, concurrency = SEARCH_PROVIDER_CONCURRENCY) {
+  const results = new Array(tasks.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(Math.floor(concurrency) || 1, tasks.length || 1));
+  async function worker() {
+    while (true) {
+      const index = cursor++;
+      if (index >= tasks.length) return;
+      const task = tasks[index];
+      const state = providerCircuitState.get(task.name) || { failures: 0, openUntil: 0 };
+      if (state.openUntil > Date.now()) {
+        results[index] = { status: "rejected", reason: new Error("provider circuit open; retry after cooldown") };
+        continue;
+      }
+      try {
+        const value = await task.run();
+        if (!Array.isArray(value) || value.length === 0) throw new Error("provider returned no usable candidates");
+        providerCircuitState.set(task.name, { failures: 0, openUntil: 0 });
+        results[index] = { status: "fulfilled", value };
+      } catch (error) {
+        const failures = state.failures + 1;
+        providerCircuitState.set(task.name, {
+          failures,
+          openUntil: failures >= PROVIDER_CIRCUIT_FAILURE_LIMIT ? Date.now() + PROVIDER_CIRCUIT_COOLDOWN_MS : 0
+        });
+        results[index] = { status: "rejected", reason: error };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
+
+async function getPublicSearxInstances(limit = 2) {
+  if (publicSearxRegistryCache.expiresAt > Date.now()) {
+    return publicSearxRegistryCache.instances.slice(0, limit);
+  }
+  const response = await fetch("https://searx.space/data/instances.json", {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!response.ok) throw new Error("SearXNG registry HTTP " + response.status);
+  const registry = await response.json();
+  const instances = Object.entries(registry?.instances || {})
+    .filter(([base, info]) => {
+      try {
+        return new URL(base).protocol === "https:" && info?.main === true &&
+          info?.http?.status_code === 200 &&
+          Number(info?.timing?.search?.success_percentage || 0) >= 70 &&
+          Number(info?.uptime?.uptimeWeek || 0) >= 90;
+      } catch { return false; }
+    })
+    .sort((a, b) =>
+      Number(b[1]?.timing?.search?.success_percentage || 0) - Number(a[1]?.timing?.search?.success_percentage || 0) ||
+      Number(b[1]?.uptime?.uptimeWeek || 0) - Number(a[1]?.uptime?.uptimeWeek || 0)
+    )
+    .slice(0, 12)
+    .map(([base]) => base.replace(/\/+$/, ""));
+  publicSearxRegistryCache = { expiresAt: Date.now() + 10 * 60 * 1000, instances };
+  return instances.slice(0, limit);
+}
+
 function headers(origin = "") {
   const allowed = origin === ALLOWED_ORIGIN || /^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin);
   return {
@@ -255,33 +327,32 @@ async function searchHtmlFallbacks(query) {
     { name: "Brave Search", base: "https://search.brave.com/search" },
     { name: "Mojeek", base: "https://www.mojeek.com/search" }
   ];
-  const attempts = await Promise.all(providers.map(async (provider) => {
-    try {
-      let found;
-      if (provider.run) {
-        found = await provider.run();
-      } else {
-        const url = new URL(provider.base);
-        url.searchParams.set("q", query);
-        url.searchParams.set("num", "10");
-        const response = await fetch(url, {
-          headers: {
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-          },
-          signal: AbortSignal.timeout(6500)
-        });
-        if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
-          throw new Error("HTTP " + response.status);
-        }
-        found = parseHtmlSearchResults(await response.text(), provider.base);
+  const settled = await runProviderPool(providers.map(provider => ({
+    name: provider.name,
+    run: async () => {
+      if (provider.run) return provider.run();
+      const url = new URL(provider.base);
+      url.searchParams.set("q", query);
+      url.searchParams.set("num", "10");
+      const response = await fetch(url, {
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
+        throw new Error("HTTP " + response.status);
       }
-      return found.length ? { name: provider.name, results: found } : { name: provider.name, error: "No parseable results (possibly blocked or challenge page)" };
-    } catch (error) {
-      return { name: provider.name, error: String(error?.message || error) };
+      const found = parseHtmlSearchResults(await response.text(), provider.base);
+      if (!found.length) throw new Error("No parseable results (possibly blocked or challenge page)");
+      return found;
     }
-  }));
+  })), SEARCH_PROVIDER_CONCURRENCY);
+  const attempts = settled.map((entry, index) => entry.status === "fulfilled"
+    ? { name: providers[index].name, results: entry.value }
+    : { name: providers[index].name, error: String(entry.reason?.message || entry.reason || "unavailable") });
   const successful = attempts.find(item => item.results?.length);
   return {
     successful,
@@ -364,16 +435,20 @@ async function searchPublisherRss(query) {
     { name: "Ars Technica", url: "https://feeds.arstechnica.com/arstechnica/index" },
     { name: "MIT Technology Review", url: "https://www.technologyreview.com/feed/" }
   ];
-  const responses = await Promise.allSettled(feeds.map(async (feed) => {
-    const response = await fetch(feed.url, {
-      headers: { "Accept": "application/rss+xml,application/atom+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
-      signal: AbortSignal.timeout(7000)
-    });
-    if (!response.ok) throw new Error(feed.name + " RSS HTTP " + response.status);
-    const items = parseGoogleNewsRss(await response.text());
-    if (!items.length) throw new Error(feed.name + " RSS contained no dated items");
-    return items.map((item) => ({ ...item, provider: feed.name }));
-  }));
+  const responses = await runProviderPool(feeds.map(feed => ({
+    name: feed.name + " publisher RSS",
+    run: async () => {
+      const response = await fetch(feed.url, {
+        headers: { "Accept": "application/rss+xml,application/atom+xml,application/xml,text/xml", "User-Agent": "Mozilla/5.0 (compatible; CreatorFlowResearch/1.0)" },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (!response.ok) throw new Error(feed.name + " RSS HTTP " + response.status);
+      const items = parseGoogleNewsRss(await response.text());
+      const relevantItems = items.filter(item => /\b(ai|artificial intelligence|machine learning|deep learning|generative|chatgpt|openai|anthropic|google deepmind|gemini|llm|robotics|technology|tech)\b/i.test(item.title + " " + item.content));
+      if (!relevantItems.length) throw new Error(feed.name + " RSS contained no relevant dated items");
+      return relevantItems.map(item => ({ ...item, provider: feed.name }));
+    }
+  })), SEARCH_PROVIDER_CONCURRENCY);
   const results = [];
   const failures = [];
   const seen = new Set();
@@ -767,56 +842,42 @@ async function runResearchPost({ request, env }) {
       return found;
     }});
     if (!configuredSearx.length) discoveryTasks.push({ name: "Public SearXNG rotation", run: async () => {
-      const registryResponse = await fetch("https://searx.space/data/instances.json", {
-        headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000)
-      });
-      if (!registryResponse.ok) throw new Error("SearXNG registry HTTP " + registryResponse.status);
-      const registry = await registryResponse.json();
-      const instances = Object.entries(registry?.instances || {})
-        .filter(([base, info]) => {
-          try {
-            return new URL(base).protocol === "https:" && info?.main === true &&
-              info?.http?.status_code === 200 &&
-              Number(info?.timing?.search?.success_percentage || 0) >= 70 &&
-              Number(info?.uptime?.uptimeWeek || 0) >= 90;
-          } catch { return false; }
-        })
-        .sort((a, b) => Number(b[1]?.timing?.search?.success_percentage || 0) -
-          Number(a[1]?.timing?.search?.success_percentage || 0))
-        .slice(0, 5).map(([base]) => {
-          let value = base;
-          while (value.endsWith("/")) value = value.slice(0, -1);
-          return value;
-        });
-      const attempts = await Promise.all(instances.map(async (base) => {
-        try {
+      const instances = await getPublicSearxInstances(2);
+      const attempts = await runProviderPool(instances.map(base => ({
+        name: "Public SearXNG " + new URL(base).hostname,
+        run: async () => {
           const url = new URL(base + "/search");
           url.searchParams.set("q", query); url.searchParams.set("format", "json");
           const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(6000) });
-          if (!response.ok || !(response.headers.get("content-type") || "").includes("json")) return [];
-          return normalizeSearxResults((await response.json()).results);
-        } catch { return []; }
-      }));
-      const found = attempts.flat();
+          if (!response.ok || !(response.headers.get("content-type") || "").includes("json")) throw new Error("HTTP " + response.status);
+          const found = normalizeSearxResults((await response.json()).results);
+          if (!found.length) throw new Error("No usable JSON results");
+          return found;
+        }
+      })), 2);
+      const found = attempts.flatMap(entry => entry.status === "fulfilled" ? entry.value : []);
       if (!found.length) throw new Error("No healthy public SearXNG instance returned results");
       return found;
     }});
     if (configuredSearx.length) discoveryTasks.push({ name: "Configured SearXNG", run: async () => {
-      const attempts = await Promise.all(configuredSearx.slice(0, 3).map(async (base) => {
-        try {
+      const attempts = await runProviderPool(configuredSearx.slice(0, 2).map(base => ({
+        name: "Configured SearXNG " + new URL(base).hostname,
+        run: async () => {
           const url = new URL(base + "/search");
           url.searchParams.set("q", query); url.searchParams.set("format", "json");
           const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(7000) });
-          if (!response.ok) return [];
+          if (!response.ok) throw new Error("HTTP " + response.status);
           const data = await response.json();
-          return normalizeSearxResults(data.results);
-        } catch { return []; }
-      }));
-      const found = attempts.flat();
+          const found = normalizeSearxResults(data.results);
+          if (!found.length) throw new Error("No usable candidates");
+          return found;
+        }
+      })), 2);
+      const found = attempts.flatMap(entry => entry.status === "fulfilled" ? entry.value : []);
       if (!found.length) throw new Error("Configured SearXNG returned no candidates");
       return found;
     }});
-    const discovery = await Promise.allSettled(discoveryTasks.map(task => task.run()));
+    const discovery = await runProviderPool(discoveryTasks, SEARCH_PROVIDER_CONCURRENCY);
     const names = discoveryTasks.map(task => task.name);
     const candidates = [];
     const providerFailures = [];
@@ -963,36 +1024,15 @@ async function runResearchPost({ request, env }) {
     ].map(value => value.trim().replace(new RegExp("/+$"), "")).filter(Boolean);
 
     let publicSearx = [];
-    try {
-      const registryResponse = await fetch("https://searx.space/data/instances.json", {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(5000)
-      });
-      if (registryResponse.ok) {
-        const registry = await registryResponse.json();
-        publicSearx = Object.entries(registry?.instances || {})
-          .filter(([base, info]) => {
-            let parsed;
-            try { parsed = new URL(base); } catch { return false; }
-            return parsed.protocol === "https:" &&
-              info?.main === true &&
-              info?.http?.status_code === 200 &&
-              Number(info?.timing?.search?.success_percentage || 0) >= 70 &&
-              Number(info?.uptime?.uptimeWeek || 0) >= 90;
-          })
-          .sort((a, b) =>
-            Number(b[1]?.timing?.search?.success_percentage || 0) - Number(a[1]?.timing?.search?.success_percentage || 0) ||
-            Number(b[1]?.uptime?.uptimeWeek || 0) - Number(a[1]?.uptime?.uptimeWeek || 0)
-          )
-          .slice(0, 4)
-          .map(([base]) => base.replace(/\/+$/, ""));
-      }
-    } catch {
-      providerFailures.push("The public SearXNG instance registry could not be reached.");
+    if (!configuredSearx.length) {
+      try { publicSearx = await getPublicSearxInstances(2); }
+      catch { providerFailures.push("The public SearXNG instance registry could not be reached."); }
     }
 
-    const searxInstances = [...new Set([...configuredSearx, ...publicSearx])].slice(0, 6);
-    const attempts = await Promise.all(searxInstances.map(async (base) => {
+    const searxInstances = [...new Set([...configuredSearx.slice(0, 2), ...publicSearx])].slice(0, 2);
+    const attempts = await runProviderPool(searxInstances.map(base => ({
+      name: (configuredSearx.includes(base) ? "Configured SearXNG " : "Public SearXNG ") + new URL(base).hostname,
+      run: async () => {
       try {
         const url = new URL(base + "/search");
         if (url.protocol !== "https:") return null;
@@ -1019,12 +1059,12 @@ async function runResearchPost({ request, env }) {
         });
         if (!htmlResponse.ok || !/text\/html|application\/xhtml/i.test(htmlResponse.headers.get("content-type") || "")) return null;
         const found = parseSearxHtml(await htmlResponse.text());
-        return found.length ? { base, results: found } : null;
-      } catch {
-        return null;
+        if (!found.length) throw new Error("No usable HTML results");
+        return { base, results: found };
       }
-    }));
-    const successful = attempts.find(Boolean);
+    })), 2);
+    const successfulEntry = attempts.find(entry => entry.status === "fulfilled");
+    const successful = successfulEntry?.value || null;
     if (successful) {
       candidates = successful.results;
       provider = configuredSearx.includes(successful.base)
