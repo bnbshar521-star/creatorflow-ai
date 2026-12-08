@@ -1201,9 +1201,18 @@
   }
 
   function isExplicitBuildRequest(query) {
-    return /(?:build|create|make|develop|implement|code|برمج|ابني|ابنِ|أنشئ|انشئ|اعمل|طوّر|طور|صمّم|صمم|بدي|اريد|أريد|i want).{0,120}(?:website|web site|site|landing page|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|صفحة ويب|تطبيق|برنامج|منصة|لوحة تحكم|متجر إلكتروني|متجر الكتروني|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)|(?:website|web site|app|application|software|saas|dashboard|e.?commerce|online store|shopping cart|checkout|inventory|order management|store|موقع|تطبيق|برنامج|منصة|متجر إلكتروني|متجر الكتروني|متجر).{0,120}(?:build|create|make|develop|implement|برمج|ابني|أنشئ|انشئ|اعمل|طور|صمم)/i.test(String(query || ""));
+    const text = String(query || "")
+      .normalize("NFKC")
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      .replace(/[،؛:,.!?؟]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const action = /\b(?:build|create|make|develop|implement|code|design|generate|write)\b|(?:برمج|ابني|ابن|أنشئ|انشئ|اعمل|طوّر|طور|صمم|بدي|اريد|أريد|جهز|نفذ)/i;
+    const product = /\b(?:website|web site|site|landing page|app|application|software|program|platform|saas|dashboard|system|tool|portal|search engine|research tool|project manager)\b|(?:موقع|صفحة ويب|تطبيق|برنامج|برامج|منصة|لوحة تحكم|نظام|أداة|اداة|محرك بحث|أداة بحث|اداة بحث|منصة بحث|متجر|سلة مشتريات|إدارة الطلبات|ادارة الطلبات|المخزون)/i;
+    // A search/news capability inside a requested product is a build requirement.
+    return (action.test(text) && product.test(text)) ||
+      /(?:صمم|برمج|ابني|ابن|اعمل|جهز|نفذ|بدي|اريد|أريد).{0,100}(?:بحث|الأخبار|الاخبار|أخبار|اخبار|معلومات)/i.test(text);
   }
-
   async function searchWeb(query) {
     const controller = new AbortController();
     abortController = controller;
