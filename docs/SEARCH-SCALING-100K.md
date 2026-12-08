@@ -22,3 +22,11 @@
 
 ## Capacity math
 100,000 simultaneous users does not mean 100,000 external searches per second unless they all search in the same second. At 100k unique cold searches/second, this gateway will deliberately cap provider admission and return capacity pressure; it is not an unlimited search engine.
+
+## Scheduled search indexing protection
+- The six-hour indexer now uses the same shared Durable Object quota gateway for RSS feeds, publisher robots.txt checks, and article fetches.
+- Publisher fetches are keyed by normalized host, so the crawler and live research path share the same provider admission ceiling for that host.
+- Indexing uses bounded fan-out: at most 3 source jobs at once and at most 2 article fetches per source. The existing per-run cap remains 5 sources / 15 articles.
+- The indexer fails closed when the shared gateway is missing or rejects capacity; it does not silently bypass the quota and hammer publishers.
+- Lease release runs in `finally`; the gateway's 15-second expiry remains the recovery path if release cannot complete.
+- This protects scheduled ingestion from competing without limits against live user searches. It does not add queue-based indexing or establish 100k load capacity.
