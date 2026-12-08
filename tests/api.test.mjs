@@ -411,6 +411,10 @@ test("intent router selects the dedicated website and application builders", () 
   assert.equal(detectAgent("Build a mobile app with user accounts and a database"), "app_builder");
   assert.equal(detectAgent("Build a full-stack e-commerce store with cart, checkout, orders, and admin dashboard"), "app_builder");
   assert.equal(detectAgent("Create an online store with inventory management"), "app_builder");
+  assert.equal(detectAgent("صمم برنامج يدير بحث"), "app_builder");
+  assert.equal(detectAgent("صمّم لي نظام بحث يجمع الأخبار ويصدر تقارير"), "app_builder");
+  assert.equal(detectAgent("Build a research tool that searches current news and creates reports"), "app_builder");
+  assert.equal(detectAgent("أريد برنامج يبحث في الأخبار ويصنف المصادر"), "app_builder");
   assert.equal(detectAgent("أنشئ متجر إلكتروني لبيع الهواتف مع سلة مشتريات ولوحة تحكم"), "app_builder");
   assert.equal(detectAgent("Create an e-commerce marketing strategy"), "ecommerce");
   assert.equal(detectAgent("اكتب وصف منتج وخطة تسويق لمتجر إلكتروني"), "ecommerce");
