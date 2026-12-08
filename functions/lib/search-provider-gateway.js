@@ -33,6 +33,11 @@ export function createSearchProviderGateway({
           states.set(name, { failures: 0, openUntil: 0 });
           results[index] = { status: "fulfilled", value };
         } catch (error) {
+          // Shared capacity pressure is not an upstream provider outage.
+          if (error?.code === "PROVIDER_CAPACITY") {
+            results[index] = { status: "rejected", reason: error };
+            continue;
+          }
           const failures = previous.failures + 1;
           states.set(name, {
             failures,
