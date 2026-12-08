@@ -197,17 +197,17 @@ function parseGoogleWebResults(html) {
   const source = String(html || "");
   // Google result titles are commonly rendered as an h3 inside the result link.
   // Consent and challenge pages naturally produce no results and trigger fallback.
-  const anchors = source.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi);
+  const anchors = source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi);
   for (const match of anchors) {
     const attrs = match[1] || "";
     const body = match[2] || "";
-    if (!/<h3\\b/i.test(body)) continue;
-    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
+    if (!/<h3\b/i.test(body)) continue;
+    const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href) continue;
     let url;
     try {
       url = new URL(decodeHtml(href), "https://www.google.com");
-      if (/^(?:www\\.)?google\\./i.test(url.hostname)) {
+      if (/^(?:www\.)?google\./i.test(url.hostname)) {
         const destination = url.searchParams.get("q") || url.searchParams.get("url") || url.searchParams.get("uddg");
         if (!destination) continue;
         url = new URL(destination);
@@ -215,13 +215,13 @@ function parseGoogleWebResults(html) {
     } catch { continue; }
     if (!["http:", "https:"].includes(url.protocol)) continue;
     const host = url.hostname.toLowerCase();
-    if (/(^|\\.)google\\./i.test(host) || /(^|\\.)(?:gstatic|googleusercontent)\\.com$/i.test(host)) continue;
-    if (/\\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\\?)/i.test(url.pathname)) continue;
-    const title = stripHtml(body.match(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/i)?.[1] || "").slice(0, 240);
+    if (/(^|\.)google\./i.test(host) || /(^|\.)(?:gstatic|googleusercontent)\.com$/i.test(host)) continue;
+    if (/\.(?:js|css|png|jpe?g|gif|svg|ico|pdf|zip)(?:$|\?)/i.test(url.pathname)) continue;
+    const title = stripHtml(body.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i)?.[1] || "").slice(0, 240);
     if (title.length < 5 || results.some(item => item.url === url.href)) continue;
     const parentStart = Math.max(0, match.index - 900);
     const parent = source.slice(parentStart, Math.min(source.length, match.index + match[0].length + 1500));
-    const snippet = parent.match(/<(?:div|span)\\b[^>]*class\\s*=\\s*["'][^"']*(?:VwiC3b|aCOpRe|yXK7lf|IsZvec)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:div|span)>/i)?.[1] || "";
+    const snippet = parent.match(/<(?:div|span)\b[^>]*class\s*=\s*["'][^"']*(?:VwiC3b|aCOpRe|yXK7lf|IsZvec)[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|span)>/i)?.[1] || "";
     results.push({ title, url: url.href, content: stripHtml(snippet).slice(0, 1200), publishedDate: "" });
     if (results.length >= 8) break;
   }
@@ -248,7 +248,7 @@ async function searchHtmlFallbacks(query) {
         },
         signal: AbortSignal.timeout(6500)
       });
-      if (!response.ok || !/text\\/html|application\\/xhtml/i.test(response.headers.get("content-type") || "")) {
+      if (!response.ok || !/text\/html|application\/xhtml/i.test(response.headers.get("content-type") || "")) {
         throw new Error("HTTP " + response.status);
       }
       const html = await response.text();
