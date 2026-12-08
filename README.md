@@ -12,3 +12,7 @@
 - Public-web HTML fallback now tries Google Web first, then Bing, Brave, and Mojeek. Google HTML parsing is best-effort because Google may serve consent/challenge pages or change markup; results are not trusted until the publisher page is fetched and verified. Google HTML access is not an official API, has no guaranteed quota or uptime, and must not be advertised as unlimited.
 - Search discovery and publisher verification run with bounded timeouts and parallel fallbacks. The 2–7 second response target is an optimization goal, not a guarantee; slow or blocked sources can exceed it. Current-news requests still require recent, dated publisher evidence and never use stale cache as proof.
 - Search excerpts are untrusted evidence. The assistant should cite only claims supported by returned sources.
+
+
+## Search scaling status
+See [docs/SEARCH-SCALING-100K.md](docs/SEARCH-SCALING-100K.md) for the initial edge-cache and request-coalescing layer and the remaining 100k-concurrency requirements. This is not a load-test result or an unlimited-capacity guarantee.
