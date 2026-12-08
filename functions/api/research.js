@@ -8,8 +8,52 @@ import { createSearchProviderGateway } from "../lib/search-provider-gateway.js";
 // Per-isolate provider guard. This is not a distributed/global quota.
 const SEARCH_PROVIDER_CONCURRENCY = 2;
 const providerGateway = createSearchProviderGateway({ failureLimit: 3, cooldownMs: 30000 });
+let activeSharedSearchGateway = null;
+
+class SharedProviderCapacityError extends Error {
+  constructor(message) {
+    super(message);
+    this.code = "PROVIDER_CAPACITY";
+  }
+}
+
 async function runProviderPool(tasks, concurrency = SEARCH_PROVIDER_CONCURRENCY) {
-  return providerGateway.run(tasks, { concurrency });
+  const guardedTasks = tasks.map(task => ({
+    name: task.name,
+    run: async () => {
+      if (!activeSharedSearchGateway) return task.run();
+      let lease;
+      try {
+        const response = await activeSharedSearchGateway.fetch("https://search-gateway.internal/lease", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: task.name, ttlMs: 15000 })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data?.ok) {
+          throw new SharedProviderCapacityError("Shared provider capacity is busy or unavailable.");
+        }
+        lease = data;
+      } catch (error) {
+        if (error?.code === "PROVIDER_CAPACITY") throw error;
+        throw new SharedProviderCapacityError("Shared provider gateway could not reserve capacity.");
+      }
+      try {
+        return await task.run();
+      } finally {
+        if (lease?.leaseId) {
+          try {
+            await activeSharedSearchGateway.fetch("https://search-gateway.internal/release", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ provider: task.name, shard: lease.shard, leaseId: lease.leaseId })
+            });
+          } catch { /* Lease expiry is the safety net if release cannot reach the gateway. */ }
+        }
+      }
+    }
+  }));
+  return providerGateway.run(guardedTasks, { concurrency });
 }
 async function getPublicSearxInstances(limit = 2) {
   if (publicSearxRegistryCache.expiresAt > Date.now()) {
@@ -1164,6 +1208,7 @@ async function runResearchPost({ request, env }) {
 // This is an optimization, not a global lock or a guarantee of 100k unique searches.
 const inFlightResearch = new Map();
 export async function onRequestPost(context) {
+  activeSharedSearchGateway = context.env?.SEARCH_GATEWAY || null;
   let body;
   try { body = await context.request.clone().json(); } catch { return runResearchPost(context); }
   const query = typeof body?.query === 'string' ? body.query.trim().replace(/\s+/g, ' ').toLowerCase() : '';
