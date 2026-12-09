@@ -101,7 +101,7 @@
       if (buildButton?.nextSibling) row.insertBefore(link, buildButton.nextSibling);
       else row.appendChild(link);
     }
-    const hasHtml = files.some(file => /(^|\\/)index\\.html$/i.test(file.path) || /\\.html$/i.test(file.path));
+    const hasHtml = files.some(file => /(^|\/)index\.html$/i.test(file.path) || /\.html$/i.test(file.path));
     if (!activeProject?.id || !hasHtml) {
       link.classList.add("hidden");
       link.removeAttribute("href");
