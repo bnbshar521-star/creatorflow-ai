@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const MAX_INPUT_CHARS = 14000;
+const MAX_INPUT_CHARS = 28000;
 
 function parseStructuredOutput(value) {
   const raw = String(value || "").trim();
@@ -41,7 +41,7 @@ async function runAgent(ctx, env, request, config) {
     : [];
   const conversationMemory = String(input?.conversationMemory || "").slice(0, 2500);
   const researchContext = String(input?.researchContext || "").slice(0, 5000);
-  const draftReply = String(input?.draftReply || "").slice(0, 7000);
+  const draftReply = String(input?.draftReply || "").slice(0, 22000);
   const reviewFindings = String(input?.reviewFindings || "").slice(0, 4000);
   const promptData = JSON.stringify({ latestUserMessage, recentHistory, conversationMemory, researchContext, draftReply, reviewFindings }).slice(0, MAX_INPUT_CHARS);
 
@@ -824,6 +824,7 @@ export class BuilderTaskAgent extends DurableObject {
         }, 120000);
 
         let review;
+        let repairAttempts = 0;
         try {
           review = await reviewCurrentFiles();
         } catch (error) {
@@ -834,6 +835,7 @@ export class BuilderTaskAgent extends DurableObject {
         // Keep the original brief and current complete files in the repair input;
         // never turn a failed review into an automatic pass.
         for (let attempt = 1; attempt <= 2 && review?.verdict !== "pass"; attempt += 1) {
+          repairAttempts = attempt;
           if (!namespace || !Array.isArray(task.generated?.files) || !task.generated.files.length) break;
           const currentFiles = task.generated.files;
           const repairFindings = {
@@ -910,7 +912,7 @@ export class BuilderTaskAgent extends DurableObject {
 
         review = {
           ...(review && typeof review === "object" ? review : {}),
-          repair_attempts: review?.repair_attempts || 0
+          repair_attempts: repairAttempts
         };
         await save({
           status: "completed", stage: "completed", progress: 100,
