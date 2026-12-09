@@ -1512,7 +1512,8 @@
       });
       const saveData = await saveResponse.json().catch(() => ({}));
       if (!saveResponse.ok || !saveData.project?.id) throw new Error(saveData.error || (settings.lang === "ar" ? "تعذر حفظ ملفات المشروع." : "The generated files could not be saved."));
-      const workspaceUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id);
+      const previewUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id) + "&view=preview";
+      const editorUrl = "/workspace.html?project_id=" + encodeURIComponent(saveData.project.id);
       const reviewPassed = buildData.ready_for_review === true;
       let projectCheckNote = settings.lang === "ar" ? "تعذّر إكمال الفحص الثابت." : "Static checks could not be completed.";
       try {
@@ -1584,8 +1585,8 @@
         }
       }
       return settings.lang === "ar"
-        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n**حالة النسخة الخارجية:** " + repositorySaveStatus + "\n\n[افتح المشروع وعدّل الملفات وشاهد المعاينة](" + workspaceUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nتشغيل المشروع واختباره ونشره كرابط مستقل ما زال مرحلة لاحقة."
-        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n**External repository copy:** " + repositorySaveStatus + "\n\n[Open the project, edit files, and preview it](" + workspaceUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nRunning, testing, and publishing the project at its own URL remain later stages.";
+        ? "تم إنشاء مشروعك وحفظ " + String(saveData.files_saved || generatedFiles.length) + " ملفاً.\n\n**المشروع:** " + projectName + "\n**مراجعة الجودة:** " + (reviewPassed ? "اجتازت المراجعة" : "تحتاج مراجعة يدوية") + "\n**حالة النسخة الخارجية:** " + repositorySaveStatus + "\n\n[شاهد معاينة مشروعك مباشرة](" + previewUrl + ")\n\n[افتح محرر المشروع عند الحاجة](" + editorUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nالمعاينة تفتح مباشرة داخل CreatorFlow وتتطلب تسجيل الدخول؛ أما رابط النشر العام المستقل فيأتي بعد تشغيل المشروع ونشره."
+        : "Your project has been generated and " + String(saveData.files_saved || generatedFiles.length) + " files have been saved.\n\n**Project:** " + projectName + "\n**Quality review:** " + (reviewPassed ? "Passed" : "Manual review required") + "\n**External repository copy:** " + repositorySaveStatus + "\n\n[Open your project preview directly](" + previewUrl + ")\n\n[Open the project editor if needed](" + editorUrl + ")\n\n" + projectCheckNote + "\n" + repositorySaveNote + "\nThe preview opens directly inside CreatorFlow and requires sign-in; a separate public deployment URL comes after runtime testing and deployment.";
     }
 
     const res = await fetch(endpoint, {
