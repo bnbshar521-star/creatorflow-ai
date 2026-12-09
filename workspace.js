@@ -112,7 +112,10 @@
       $("projectTitle").textContent = activeProject.name;
       document.title = activeProject.name + (previewOnly ? " · Preview" : " · CreatorFlow Workspace");
       const editLink = $("editProjectBtn");
-      if (editLink) editLink.href = "/workspace.html?project_id=" + encodeURIComponent(activeProject.id);
+      if (editLink) {
+        editLink.href = "/workspace.html?project_id=" + encodeURIComponent(activeProject.id);
+        if (previewOnly) editLink.classList.remove("hidden");
+      }
       $("projectName").value = activeProject.name;
       $("projectBadge").textContent = files.length + " saved files";
       $("fileCount").textContent = files.length + " files";
