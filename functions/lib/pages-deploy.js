@@ -1,7 +1,7 @@
-const API_BASE = "https://api.cloudflare.com/client/v4";
+const API_BASE = "https://api.cloudflare.com/client/v4";\nconst DEFAULT_ACCOUNT_ID = "59a5a1c21b4e3f8cc9dfffa593607d81";
 
 function pagesConfig(env) {
-  const accountId = String(env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const accountId = String(env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_ACCOUNT_ID).trim();
   const apiToken = String(env.CLOUDFLARE_API_TOKEN || "").trim();
   if (!/^[a-f0-9]{32}$/i.test(accountId) || apiToken.length < 20) {
     const error = new Error("Independent website deployment is not configured. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.");

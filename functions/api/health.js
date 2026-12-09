@@ -1,4 +1,4 @@
-const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
+const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";\nconst DEFAULT_CLOUDFLARE_ACCOUNT_ID = "59a5a1c21b4e3f8cc9dfffa593607d81";
 const allowedOrigin = (origin) => !origin || origin === ALLOWED_ORIGIN ||
   /^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin);
 
@@ -128,12 +128,12 @@ export async function onRequestGet({ request, env }) {
     github_repository_access: github.accessible,
     github_repository_write_access: github.can_push,
     cloudflare_pages_token_secret: typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length > 20,
-    cloudflare_account_id: /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || "")),
-    independent_pages_deployment: typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length > 20 && /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || ""))
+    cloudflare_account_id: /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_CLOUDFLARE_ACCOUNT_ID)),
+    independent_pages_deployment: typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length > 20 && /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_CLOUDFLARE_ACCOUNT_ID))
 
   };
   const missing = Object.entries(checks).filter(([, ready]) => !ready).map(([name]) => name);
-  const optionalDeploymentChecks = ["cloudflare_pages_token_secret", "cloudflare_account_id", "independent_pages_deployment"];
+  const optionalDeploymentChecks = ["cloudflare_pages_token_secret", "independent_pages_deployment"];
   const requiredMissing = missing.filter((name) => !name.startsWith("search_index_") && !optionalDeploymentChecks.includes(name));
   const status = requiredMissing.length ? "needs_configuration" :
     (!checks.search_index_readable || !checks.search_index_populated || !checks.independent_pages_deployment ? "degraded" : "ready");
