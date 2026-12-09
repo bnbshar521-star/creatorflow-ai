@@ -51,7 +51,8 @@ async function checkGithubRepository(token, repository) {
     return { accessible: false, can_push: false, reason: "github_check_unreachable" };
   }
 }
-\nexport async function onRequestGet({ request, env }) {
+
+export async function onRequestGet({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return response({ error: "Origin not allowed." }, 403, origin);
 
@@ -95,7 +96,8 @@ async function checkGithubRepository(token, repository) {
     }
   }
 
-  const github = await checkGithubRepository(env.GITHUB_TOKEN, env.PROJECTS_GITHUB_REPOSITORY);\n  const checks = {
+  const github = await checkGithubRepository(env.GITHUB_TOKEN, env.PROJECTS_GITHUB_REPOSITORY);
+  const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
     search_index_readable: searchIndexReadable,
@@ -105,7 +107,9 @@ async function checkGithubRepository(token, repository) {
     app_builder: !!env.APP_BUILDER,
     supabase_service_role_secret: typeof env.SUPABASE_SERVICE_ROLE_KEY === "string" && env.SUPABASE_SERVICE_ROLE_KEY.length > 20,
     github_token_secret: typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN.length > 20,
-    dedicated_projects_repository: typeof env.PROJECTS_GITHUB_REPOSITORY === "string" && env.PROJECTS_GITHUB_REPOSITORY.includes("/") && env.PROJECTS_GITHUB_REPOSITORY !== "bnbshar521-star/creatorflow-ai"
+    dedicated_projects_repository: typeof env.PROJECTS_GITHUB_REPOSITORY === "string" && env.PROJECTS_GITHUB_REPOSITORY.includes("/") && env.PROJECTS_GITHUB_REPOSITORY !== "bnbshar521-star/creatorflow-ai",
+    github_repository_access: github.accessible,
+    github_repository_write_access: github.can_push
   };
   const missing = Object.entries(checks).filter(([, ready]) => !ready).map(([name]) => name);
   const requiredMissing = missing.filter((name) => !name.startsWith("search_index_"));
@@ -115,6 +119,7 @@ async function checkGithubRepository(token, repository) {
     service: "CreatorFlow AI",
     status,
     checks,
+    github_repository: { reason: github.reason, http_status: github.http_status || null },
     search_gateway: {
       mode: env.SEARCH_GATEWAY ? "shared_sharded_durable_objects" : "bounded_per_isolate",
       max_concurrent_providers_per_isolate: 2,
