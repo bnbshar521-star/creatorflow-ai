@@ -128,7 +128,14 @@ export async function onRequestGet({ request, env }) {
     service: "CreatorFlow AI",
     status,
     checks,
-    github_repository: { reason: github.reason, http_status: github.http_status || null },
+    github_repository: {
+      reason: github.reason,
+      http_status: github.http_status || null,
+      github_message: github.github_message || null,
+      rate_limit_remaining: github.rate_limit_remaining || null,
+      rate_limit_reset: github.rate_limit_reset || null,
+      retry_after: github.retry_after || null
+    },
     search_gateway: {
       mode: env.SEARCH_GATEWAY ? "shared_sharded_durable_objects" : "bounded_per_isolate",
       max_concurrent_providers_per_isolate: 2,
