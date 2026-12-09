@@ -578,6 +578,19 @@ async function runBuilderTaskAgent(namespace, actorName, payload, timeoutMs = 12
   return data.result;
 }
 
+function buildDeterministicWebsiteFallback(prompt) {
+  const brief = String(prompt || "A modern responsive website").slice(0, 180)
+    .replace(/[&<>"]/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[ch]));
+  const html = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="' + brief + '"><title>New Website</title><link rel="stylesheet" href="styles.css"></head><body><header><a class="brand" href="#home">YourBrand</a><button id="menuToggle" aria-expanded="false">Menu</button><nav id="siteNav"><a href="#home">Home</a><a href="#about">About</a><a href="#contact">Contact</a></nav></header><main><section class="hero" id="home"><p class="eyebrow">A fresh start</p><h1>Bring your idea to life.</h1><p>' + brief + '</p><a class="button" href="#contact">Get started</a></section><section id="about"><p class="eyebrow">About</p><h2>Made for your next big step.</h2><p>Replace this starter copy with your own story and content.</p></section><section id="contact"><p class="eyebrow">Contact</p><h2>Let’s talk.</h2><p>Add your real contact details before publishing.</p></section></main><footer>© <span id="year"></span> YourBrand</footer><script src="app.js"></script></body></html>';
+  const css = ':root{font-family:system-ui,sans-serif;color:#172033;background:#f7f8fc}*{box-sizing:border-box}body{margin:0;line-height:1.6}header{display:flex;justify-content:space-between;align-items:center;padding:18px 7%;background:#fff;position:sticky;top:0}.brand{font-weight:800;color:#172033;text-decoration:none}nav{display:flex;gap:24px}nav a{color:#45516a;text-decoration:none}#menuToggle{display:none}.hero{padding:120px 8%;background:linear-gradient(135deg,#e8edff,#f7f8fc);min-height:480px}.hero h1{font-size:clamp(2.5rem,7vw,5rem);line-height:1.05;max-width:800px}.eyebrow{color:#5269d8;font-weight:800;text-transform:uppercase;letter-spacing:.12em}main>section:not(.hero){padding:75px 8%;max-width:1100px}h2{font-size:2.4rem}.button{display:inline-block;padding:12px 20px;border-radius:10px;background:#354fd1;color:white;text-decoration:none}footer{padding:25px 8%;background:#172033;color:white}@media(max-width:640px){#menuToggle{display:block}nav{display:none;position:absolute;top:60px;left:0;right:0;padding:20px;background:white;flex-direction:column}nav.open{display:flex}.hero{padding:90px 7%}}';
+  const js = 'const b=document.getElementById("menuToggle"),n=document.getElementById("siteNav");b?.addEventListener("click",()=>{const o=n.classList.toggle("open");b.setAttribute("aria-expanded",String(o));});n?.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>{n.classList.remove("open");b?.setAttribute("aria-expanded","false");}));const y=document.getElementById("year");if(y)y.textContent=String(new Date().getFullYear());';
+  return { summary:"Runnable starter website generated locally because AI agents returned no files. Customize the placeholder content before publishing.", website_goal:brief, files:[
+    {path:"index.html",language:"html",purpose:"Website entry page",content:html},
+    {path:"styles.css",language:"css",purpose:"Responsive styling",content:css},
+    {path:"app.js",language:"javascript",purpose:"Navigation interactions",content:js}
+  ], setup_instructions:["Open index.html in a browser.","Replace placeholder branding and contact details before publishing."], implementation_steps:["Review and customize the starter content.","Test navigation and responsive layout before publishing."], acceptance_criteria:["Home page loads.","Mobile navigation opens and closes.","Layout adapts to narrow screens."] };
+}
+
 export class BuilderTaskAgent extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
@@ -720,7 +733,12 @@ export class BuilderTaskAgent extends DurableObject {
           }
         }
         if (!generated || !Array.isArray(generated.files) || !generated.files.length) {
-          throw new Error("The Builder could not produce source files after specialist retry and Developer fallback. " + generationErrors.join(" | ").slice(0, 300));
+          if (kind === "website_builder") {
+            generated = buildDeterministicWebsiteFallback(task.prompt);
+            generationErrors.push("AI agents returned no files; deterministic website starter was generated.");
+          } else {
+            throw new Error("The Builder could not produce source files after specialist retry and Developer fallback. " + generationErrors.join(" | ").slice(0, 300));
+          }
         }
         const files = generated.files.slice(0, 20).filter(file =>
           typeof file?.path === "string" && file.path.length <= 180 &&
