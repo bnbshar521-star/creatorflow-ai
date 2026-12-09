@@ -1,4 +1,5 @@
 import { checkPublicProjectFiles } from "../lib/public-project.js";
+import { deletePagesProject, deployStaticProject, pagesDeploymentConfigured } from "../lib/pages-deploy.js";
 
 const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
@@ -69,6 +70,17 @@ async function ownedProject(env, projectId, userId) {
     "&select=id,name&limit=1");
   return Array.isArray(rows) ? rows[0] || null : null;
 }
+async function getPublication(env, projectId, userId) {
+  const rows = await serviceRequest(env,
+    "project_publications?project_id=eq." + encodeURIComponent(projectId) +
+    "&user_id=eq." + encodeURIComponent(userId) +
+    "&select=slug,published_at,pages_project_name,pages_deployment_id,pages_url,deployment_status,deployment_error&limit=1");
+  return Array.isArray(rows) ? rows[0] || null : null;
+}
+async function savePublication(env, row) {
+  await serviceRequest(env, "project_publications?on_conflict=project_id", "POST", [row],
+    "resolution=merge-duplicates,return=minimal");
+}
 
 export async function onRequestOptions({ request }) {
   const origin = request.headers.get("Origin") || "";
@@ -85,14 +97,14 @@ export async function onRequestGet({ request, env }) {
   try {
     const project = await ownedProject(env, projectId, auth.user.id);
     if (!project) return reply({ error: "Project not found." }, 404, origin);
-    const rows = await serviceRequest(env,
-      "project_publications?project_id=eq." + encodeURIComponent(projectId) +
-      "&user_id=eq." + encodeURIComponent(auth.user.id) +
-      "&select=slug,published_at&limit=1");
-    const publication = Array.isArray(rows) ? rows[0] : null;
+    const publication = await getPublication(env, projectId, auth.user.id);
     return reply({
-      published: !!publication,
-      public_url: publication ? new URL("/p/" + encodeURIComponent(publication.slug), request.url).href : null,
+      published: !!publication && ["success", "active", "idle", "queued", "deploying"].includes(publication.deployment_status),
+      public_url: publication?.pages_url || (publication?.slug
+        ? new URL("/p/" + encodeURIComponent(publication.slug), request.url).href : null),
+      pages_url: publication?.pages_url || null,
+      deployment_status: publication?.deployment_status || "not_deployed",
+      deployment_error: publication?.deployment_error || null,
       published_at: publication?.published_at || null
     }, 200, origin);
   } catch (error) {
@@ -110,16 +122,30 @@ export async function onRequestPost({ request, env }) {
   const projectId = typeof body?.project_id === "string" ? body.project_id : "";
   const action = body?.action === "unpublish" ? "unpublish" : "publish";
   if (!UUID.test(projectId)) return reply({ error: "A valid project_id is required." }, 400, origin);
+
   try {
     const project = await ownedProject(env, projectId, auth.user.id);
     if (!project) return reply({ error: "Project not found." }, 404, origin);
+    const existing = await getPublication(env, projectId, auth.user.id);
 
     if (action === "unpublish") {
+      if (existing?.pages_project_name) {
+        try { await deletePagesProject(env, existing.pages_project_name); }
+        catch (error) { if (error.status !== 404) throw error; }
+      }
       await serviceRequest(env,
         "project_publications?project_id=eq." + encodeURIComponent(projectId) +
         "&user_id=eq." + encodeURIComponent(auth.user.id),
         "DELETE", undefined, "return=minimal");
-      return reply({ published: false, project_id: projectId }, 200, origin);
+      return reply({ published: false, project_id: projectId, deployment_status: "unpublished" }, 200, origin);
+    }
+
+    if (!pagesDeploymentConfigured(env)) {
+      return reply({
+        error: "Independent website hosting is not configured yet.",
+        code: "CLOUDFLARE_PAGES_NOT_CONFIGURED",
+        required_settings: ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+      }, 503, origin);
     }
 
     const files = await serviceRequest(env,
@@ -136,19 +162,53 @@ export async function onRequestPost({ request, env }) {
       }, 422, origin);
     }
 
-    const slug = crypto.randomUUID();
-    await serviceRequest(env, "project_publications?on_conflict=project_id", "POST", [{
+    const slug = existing?.slug || crypto.randomUUID();
+    const pagesProjectName = existing?.pages_project_name ||
+      ("cf-" + auth.user.id.replace(/-/g, "").slice(0, 8) + "-" + projectId.replace(/-/g, "").slice(0, 8));
+    const publishedAt = existing?.published_at || new Date().toISOString();
+    let deployment;
+    try {
+      deployment = await deployStaticProject(env, pagesProjectName, files);
+    } catch (error) {
+      await savePublication(env, {
+        project_id: projectId,
+        user_id: auth.user.id,
+        slug,
+        published_at: publishedAt,
+        pages_project_name: pagesProjectName,
+        pages_deployment_id: existing?.pages_deployment_id || null,
+        pages_url: existing?.pages_url || ("https://" + pagesProjectName + ".pages.dev"),
+        deployment_status: "failed",
+        deployment_error: String(error.message || "Cloudflare Pages deployment failed.").slice(0, 400),
+        updated_at: new Date().toISOString()
+      });
+      return reply({
+        error: String(error.message || "Cloudflare Pages deployment failed.").slice(0, 350),
+        code: error.code || "PAGES_DEPLOYMENT_FAILED",
+        deployment_status: "failed"
+      }, error.code === "CLOUDFLARE_PAGES_NOT_CONFIGURED" ? 503 : 502, origin);
+    }
+
+    await savePublication(env, {
       project_id: projectId,
       user_id: auth.user.id,
       slug,
-      published_at: new Date().toISOString()
-    }], "resolution=merge-duplicates,return=minimal");
+      published_at: publishedAt,
+      pages_project_name: deployment.project_name,
+      pages_deployment_id: deployment.deployment_id,
+      pages_url: deployment.pages_url,
+      deployment_status: deployment.deployment_status,
+      deployment_error: null,
+      updated_at: new Date().toISOString()
+    });
     return reply({
       published: true,
       project_id: projectId,
       project_name: project.name,
-      public_url: new URL("/p/" + encodeURIComponent(slug), request.url).href,
-      published_at: new Date().toISOString()
+      public_url: deployment.pages_url,
+      deployment_url: deployment.deployment_url,
+      deployment_status: deployment.deployment_status,
+      published_at: publishedAt
     }, 200, origin);
   } catch (error) {
     return reply({ error: String(error.message || "Could not publish this project.").slice(0, 350) }, 503, origin);
