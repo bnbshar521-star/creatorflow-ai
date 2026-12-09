@@ -379,7 +379,7 @@
     const publish = $("publishProjectBtn");
     const unpublish = $("unpublishProjectBtn");
     const link = $("publicProjectLink");
-    if (publish) publish.disabled = true;
+    if (publish) { publish.disabled = true; publish.hidden = false; }
     if (unpublish) unpublish.hidden = true;
     if (link) { link.hidden = true; link.removeAttribute("href"); }
   }

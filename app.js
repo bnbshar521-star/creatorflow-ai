@@ -1524,7 +1524,7 @@
         ...(Array.isArray(qualityReview.test_gaps) ? qualityReview.test_gaps : [])
       ].map(item => String(item || "").trim()).filter(Boolean).slice(0, 3);
       const reviewDetailsNote = !reviewPassed && reviewDetails.length
-        ? (settings.lang === "ar" ? "\\n**ملاحظات المراجعة:** " : "\\n**Review notes:** ") + reviewDetails.join(" | ")
+        ? (settings.lang === "ar" ? "\n**ملاحظات المراجعة:** " : "\n**Review notes:** ") + reviewDetails.join(" | ")
         : "";
       let projectCheckNote = settings.lang === "ar" ? "تعذّر إكمال الفحص الثابت." : "Static checks could not be completed.";
       try {
