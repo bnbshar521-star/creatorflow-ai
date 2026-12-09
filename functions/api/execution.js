@@ -58,6 +58,7 @@ async function githubRequest(url, token, options = {}) {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "CreatorFlow-AI",
       ...(options.headers || {})
     },
     signal: AbortSignal.timeout(15000)
