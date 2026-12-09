@@ -180,6 +180,6 @@ export async function deletePagesProject(env, projectName) {
 }
 
 export function pagesDeploymentConfigured(env = {}) {
-  return /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || "")) &&
+  return /^[a-f0-9]{32}$/i.test(String(env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_ACCOUNT_ID)) &&
     typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN.length >= 20;
 }

@@ -83,7 +83,6 @@ test("health identifies missing secrets without returning values", async () => {
   assert.ok(body.missing.includes("supabase_service_role_secret"));
   assert.ok(body.missing.includes("github_token_secret"));
   assert.ok(body.missing.includes("cloudflare_pages_token_secret"));
-  assert.ok(body.missing.includes("cloudflare_account_id"));
   assert.ok(body.missing.includes("cloudflare_pages_token_secret"));
   assert.ok(body.missing.includes("cloudflare_account_id"));
 });
