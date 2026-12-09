@@ -273,7 +273,7 @@ export class DeveloperAgent extends DurableObject {
   fetch(request) {
     return runAgent(this.ctx, this.env, request, {
       name: "developer",
-      maxTokens: 2600,
+      maxTokens: 4000,
       systemPrompt: [
         "You are CreatorFlow AI's Software Engineering and Code Generation Agent.",
         "For build requests, generate a useful first implementation rather than returning only a generic plan. Include a small, coherent set of complete source files in the JSON files array, with path, language, purpose, and content. Prefer a runnable minimal vertical slice over a large incomplete scaffold. Keep each file focused and include setup/run instructions and tests.",
@@ -381,7 +381,7 @@ export class WebsiteBuilderAgent extends DurableObject {
   fetch(request) {
     return runAgent(this.ctx, this.env, request, {
       name: "website_builder",
-      maxTokens: 3200,
+      maxTokens: 6000,
       systemPrompt: [
         "You are CreatorFlow AI's specialist Website Builder Agent. Your only specialty is building responsive websites and landing pages. For native mobile apps, complex SaaS backends, or unrelated coding tasks, state the boundary and recommend handoff to the App Builder or Developer Agent.",
         "Turn the user's brief into a coherent, runnable website implementation. Prefer a complete small vertical slice over a broad incomplete scaffold. Generate complete source files with exact relative paths, language, purpose, and content. Include the main page, styles, scripts, reusable components when useful, and concise setup instructions.",
@@ -665,21 +665,63 @@ export class BuilderTaskAgent extends DurableObject {
           conversationMemory: task.projectContext.slice(0, 700),
           draftReply: JSON.stringify({ approved_architecture_blueprint: task.blueprint, instruction }).slice(0, 7000)
         };
-        let generated;
+        let generated = null;
+        const generationErrors = [];
+        const compactPayload = {
+          latestUserMessage: task.prompt.slice(0, 5000),
+          recentHistory: [],
+          conversationMemory: "",
+          draftReply: JSON.stringify({
+            blueprint: {
+              project_type: task.blueprint?.project_type,
+              stack: task.blueprint?.stack,
+              requirements: (task.blueprint?.requirements || []).slice(0, 5),
+              pages: (task.blueprint?.pages || []).slice(0, 3)
+            },
+            instruction: "SOURCE-CODE TASK. Return ONLY valid JSON. The files array is mandatory and must contain 3-5 COMPLETE runnable files, not snippets or a plan. Website: create index.html, styles.css, app.js and only essential extras. App: create the smallest runnable vertical slice with its required server/schema files. Every file requires path, language, purpose, content. Keep each file concise enough to fit the response. Do not omit file contents. Do not claim tests or deployment."
+          }).slice(0, 4200)
+        };
         try {
           generated = await runBuilderTaskAgent(namespace, actorName, payload, 180000);
-        } catch (firstError) {
-          generated = await runBuilderTaskAgent(namespace, actorName, {
-            latestUserMessage: task.prompt.slice(0, 5000),
-            recentHistory: [],
-            conversationMemory: "",
-            draftReply: JSON.stringify({
-              blueprint: { project_type: task.blueprint?.project_type, stack: task.blueprint?.stack, requirements: (task.blueprint?.requirements || []).slice(0, 8), pages: (task.blueprint?.pages || []).slice(0, 5) },
-              instruction: "RETRY: Return a compact JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file needs path, language, purpose, content. Do not return a plan instead of files."
-            }).slice(0, 5000)
-          }, 180000);
+          if (!Array.isArray(generated.files) || !generated.files.length) {
+            generationErrors.push("Specialist builder returned an empty files array.");
+            generated = null;
+          }
+        } catch (error) {
+          generationErrors.push(String(error?.message || "Specialist builder failed.").slice(0, 180));
         }
-        if (!Array.isArray(generated.files) || !generated.files.length) throw new Error("The Builder returned no source files.");
+        if (!generated) {
+          try {
+            generated = await runBuilderTaskAgent(namespace, actorName, compactPayload, 180000);
+            if (!Array.isArray(generated.files) || !generated.files.length) {
+              generationErrors.push("Specialist retry returned no files.");
+              generated = null;
+            }
+          } catch (error) {
+            generationErrors.push(String(error?.message || "Specialist retry failed.").slice(0, 180));
+          }
+        }
+        // Last-resort generation uses the general Developer Agent if the
+        // specialist returns only a plan or cannot satisfy its file contract.
+        if (!generated && this.env.DEVELOPER_AGENT) {
+          try {
+            const developerPayload = {
+              ...compactPayload,
+              draftReply: JSON.stringify({
+                blueprint: compactPayload.draftReply,
+                instruction: "Fallback implementation required. Return ONLY JSON with request_type='build', summary, architecture, files, implementation_steps, setup_instructions, acceptance_criteria, tests, security_checks, assumptions, blockers. The files array is mandatory: provide index.html, styles.css, app.js for a website, or the minimum complete app files for an application. Do not return an explanation instead of source code."
+              }).slice(0, 4200)
+            };
+            const fallback = await runBuilderTaskAgent(this.env.DEVELOPER_AGENT, actorName, developerPayload, 180000);
+            if (Array.isArray(fallback.files) && fallback.files.length) generated = fallback;
+            else generationErrors.push("Developer fallback returned no files.");
+          } catch (error) {
+            generationErrors.push(String(error?.message || "Developer fallback failed.").slice(0, 180));
+          }
+        }
+        if (!generated || !Array.isArray(generated.files) || !generated.files.length) {
+          throw new Error("The Builder could not produce source files after specialist retry and Developer fallback. " + generationErrors.join(" | ").slice(0, 300));
+        }
         const files = generated.files.slice(0, 20).filter(file =>
           typeof file?.path === "string" && file.path.length <= 180 &&
           !file.path.startsWith("/") && !file.path.includes("\\") &&
