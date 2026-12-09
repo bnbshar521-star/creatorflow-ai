@@ -96,7 +96,8 @@ export async function onRequestGet({ request, env }) {
     }
   }
 
-  const github = await checkGithubRepository(env.GITHUB_TOKEN, env.PROJECTS_GITHUB_REPOSITORY);
+  const githubToken = env.GITHUB_TOKEN_NEW || env.GITHUB_TOKEN;
+  const github = await checkGithubRepository(githubToken, env.PROJECTS_GITHUB_REPOSITORY);
   const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
@@ -106,7 +107,7 @@ export async function onRequestGet({ request, env }) {
     website_builder: !!env.WEBSITE_BUILDER,
     app_builder: !!env.APP_BUILDER,
     supabase_service_role_secret: typeof env.SUPABASE_SERVICE_ROLE_KEY === "string" && env.SUPABASE_SERVICE_ROLE_KEY.length > 20,
-    github_token_secret: typeof env.GITHUB_TOKEN === "string" && env.GITHUB_TOKEN.length > 20,
+    github_token_secret: typeof githubToken === "string" && githubToken.length > 20,
     dedicated_projects_repository: typeof env.PROJECTS_GITHUB_REPOSITORY === "string" && env.PROJECTS_GITHUB_REPOSITORY.includes("/") && env.PROJECTS_GITHUB_REPOSITORY !== "bnbshar521-star/creatorflow-ai",
     github_repository_access: github.accessible,
     github_repository_write_access: github.can_push
