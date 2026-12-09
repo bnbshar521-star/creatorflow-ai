@@ -28,7 +28,7 @@ export async function onRequestOptions({ request }) {
 
 
 async function checkGithubRepository(token, repository) {
-  if (!token || !repository || !/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(repository)) {
+  if (!token || !repository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
     return { configured: !!token, accessible: false, can_push: false, reason: "missing_configuration" };
   }
   try {
