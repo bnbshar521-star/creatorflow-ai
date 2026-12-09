@@ -5,38 +5,68 @@ import { onRequestGet, onRequestOptions } from "../functions/api/health.js";
 const configuredEnv = (documents = 1) => ({
   AI: {}, SEARCH_DB: { prepare: () => ({ first: async () => ({ documents }) }) },
   BUILD_TASKS: {}, WEBSITE_BUILDER: {}, APP_BUILDER: {},
+  SEARCH_GATEWAY: {
+    fetch: async () => new Response(JSON.stringify({
+      status: "ready",
+      durableObject: { reachable: true, lease_roundtrip: true }
+    }), { status: 200, headers: { "Content-Type": "application/json" } })
+  },
   SUPABASE_SERVICE_ROLE_KEY: "a-secret-value-that-must-never-appear",
   GITHUB_TOKEN: "a-secret-value-that-must-never-appear",
   PROJECTS_GITHUB_REPOSITORY: "example/creatorflow-projects"
 });
 
+async function withGitHubMock(run) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith("https://api.github.com/repos/")) {
+      return new Response(JSON.stringify({ permissions: { push: true } }), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      });
+    }
+    return originalFetch(input);
+  };
+  try { return await run(); }
+  finally { globalThis.fetch = originalFetch; }
+}
+
 test("health reports configured bindings without exposing secret values", async () => {
-  const secret = "a-secret-value-that-must-never-appear";
-  const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
-  const response = await onRequestGet({ request, env: configuredEnv(3) });
-  const body = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(body.status, "ready");
-  assert.equal(body.search_index_documents, 3);
-  assert.equal(body.search_gateway.mode, "bounded_per_isolate");
-  assert.equal(body.search_gateway.max_concurrent_providers_per_isolate, 2);
-  assert.equal(body.search_gateway.shared_global_rate_limit, false);
-  assert.equal(body.checks.search_index_readable, true);
-  assert.equal(body.checks.search_index_populated, true);
-  assert.equal(body.checks.supabase_service_role_secret, true);
-  assert.equal(body.checks.github_token_secret, true);
-  assert.equal(JSON.stringify(body).includes(secret), false);
+  await withGitHubMock(async () => {
+    const secret = "a-secret-value-that-must-never-appear";
+    const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
+    const response = await onRequestGet({ request, env: configuredEnv(3) });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.status, "ready");
+    assert.equal(body.search_index_documents, 3);
+    assert.equal(body.search_gateway.mode, "shared_sharded_durable_objects");
+    assert.equal(body.search_gateway.max_concurrent_providers_per_isolate, 2);
+    assert.equal(body.search_gateway.shared_global_rate_limit, true);
+    assert.equal(body.search_gateway.shared_gateway_status, "ready");
+    assert.equal(body.search_gateway.durable_object_reachable, true);
+    assert.equal(body.search_gateway.shared_gateway_lease_roundtrip, true);
+    assert.equal(body.checks.search_index_readable, true);
+    assert.equal(body.checks.search_index_populated, true);
+    assert.equal(body.checks.supabase_service_role_secret, true);
+    assert.equal(body.checks.github_token_secret, true);
+    assert.equal(body.checks.github_repository_access, true);
+    assert.equal(body.checks.github_repository_write_access, true);
+    assert.equal(JSON.stringify(body).includes(secret), false);
+  });
 });
 
 test("health reports an empty but readable search index as degraded", async () => {
-  const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
-  const response = await onRequestGet({ request, env: configuredEnv(0) });
-  const body = await response.json();
-  assert.equal(body.status, "degraded");
-  assert.equal(body.search_index_documents, 0);
-  assert.equal(body.checks.search_index_readable, true);
-  assert.equal(body.checks.search_index_populated, false);
-  assert.ok(body.missing.includes("search_index_populated"));
+  await withGitHubMock(async () => {
+    const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
+    const response = await onRequestGet({ request, env: configuredEnv(0) });
+    const body = await response.json();
+    assert.equal(body.status, "degraded");
+    assert.equal(body.search_index_documents, 0);
+    assert.equal(body.checks.search_index_readable, true);
+    assert.equal(body.checks.search_index_populated, false);
+    assert.ok(body.missing.includes("search_index_populated"));
+  });
 });
 
 test("health identifies missing secrets without returning values", async () => {
