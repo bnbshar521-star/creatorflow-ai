@@ -186,14 +186,41 @@
     if (!prompt) { status("Describe the website or app first.", "error"); return; }
     setBusy(true); status("Architecting, reviewing, and generating project files…");
     try {
-      const generated = await api("/api/build-plan", { method:"POST", body:JSON.stringify({
-        prompt, projectContext:activeProject?.brief || "", conversationId:"workspace-" + (activeProject?.id || "new")
+      const started = await api("/api/build-task", { method:"POST", body:JSON.stringify({
+        prompt, projectContext:activeProject?.brief || "",
+        recentHistory: []
       }) });
+      if (!started.task_id) throw new Error("The Builder did not return a task ID.");
+      const stageLabels = {
+        queued: "Build queued…",
+        architecture: "Preparing the project architecture…",
+        generation: "Generating actual source files…",
+        quality_review: "Reviewing generated files…",
+        completed: "Build complete. Saving files…"
+      };
+      const deadline = Date.now() + 10 * 60 * 1000;
+      let generated = null;
+      let lastStage = "";
+      while (Date.now() < deadline) {
+        const progress = await api("/api/build-task?task_id=" + encodeURIComponent(started.task_id));
+        if (progress.stage !== lastStage) {
+          lastStage = progress.stage;
+          status(stageLabels[lastStage] || "Building your project…");
+        }
+        if (progress.status === "failed") {
+          throw new Error(progress.error || "The Builder task failed before producing files.");
+        }
+        if (progress.status === "completed" && progress.result) {
+          generated = progress.result;
+          break;
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 1800));
+      }
+      if (!generated) throw new Error("The build is still running. Refresh the workspace and check again shortly.");
       const output = generated.code_generation;
       const generatedFiles = Array.isArray(output?.files) ? output.files : [];
       if (!generatedFiles.length) {
-        const issue = generated.code_generation_error || generated.quality_review?.issues?.join(" ") || "The Builder did not return usable source files.";
-        throw new Error(issue);
+        throw new Error(generated.quality_review?.issues?.join(" ") || "The Builder finished without returning source files.");
       }
       status("Saving " + generatedFiles.length + " files to your private workspace…");
       const saved = await api("/api/project-files", { method:"POST", body:JSON.stringify({
