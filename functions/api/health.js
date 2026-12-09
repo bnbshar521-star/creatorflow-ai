@@ -26,7 +26,32 @@ export async function onRequestOptions({ request }) {
   }});
 }
 
-export async function onRequestGet({ request, env }) {
+
+async function checkGithubRepository(token, repository) {
+  if (!token || !repository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
+    return { accessible: false, can_push: false, reason: "missing_configuration" };
+  }
+  try {
+    const result = await fetch(`https://api.github.com/repos/${repository}`, {
+      headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      signal: AbortSignal.timeout(8000)
+    });
+    const data = await result.json().catch(() => ({}));
+    if (!result.ok) return {
+      accessible: false, can_push: false, http_status: result.status,
+      reason: result.status === 404 ? "repository_not_found_or_token_cannot_access_it" :
+        result.status === 403 ? "github_rejected_token_or_rate_limited" : "github_repository_check_failed"
+    };
+    return {
+      accessible: true, can_push: data?.permissions?.push === true,
+      reason: data?.permissions?.push === true ? "ok" :
+        data?.permissions?.push === false ? "token_lacks_repository_write_access" : "write_permission_not_confirmed"
+    };
+  } catch {
+    return { accessible: false, can_push: false, reason: "github_check_unreachable" };
+  }
+}
+\nexport async function onRequestGet({ request, env }) {
   const origin = request.headers.get("Origin") || "";
   if (!allowedOrigin(origin)) return response({ error: "Origin not allowed." }, 403, origin);
 
@@ -70,7 +95,7 @@ export async function onRequestGet({ request, env }) {
     }
   }
 
-  const checks = {
+  const github = await checkGithubRepository(env.GITHUB_TOKEN, env.PROJECTS_GITHUB_REPOSITORY);\n  const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
     search_index_readable: searchIndexReadable,
