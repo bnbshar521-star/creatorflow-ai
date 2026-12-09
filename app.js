@@ -1200,6 +1200,14 @@
     return /\b(latest|today|current|recent|breaking|news|this week|yesterday|2026|2025)\b|آخر|اليوم|حالي|حديث|أحدث|اخبار|أخبار|خبر|الأخبار|الأنباء|هذا الأسبوع|الأسبوع الحالي|الآن|حالياً|مستجدات/i.test(text);
   }
 
+  function isCreatorFlowMaintenanceRequest(query) {
+    const text = String(query || "").normalize("NFKC");
+    const mentionsOwnProduct = /creator\\s*flow|كريتور\\s*فلو|كرييتور\\s*فلو/i.test(text);
+    const mentionsMaintenance = /(?:builder|quality\\s*gate|بوابة\\s*الجودة|نظام\\s*البناء|محرك\\s*البناء)/i.test(text);
+    const asksToRepair = /(?:fix|repair|debug|inspect|audit|review|troubleshoot|صلح|إصلاح|اصلح|افحص|فحص|راجع|مشكلة|خلل)/i.test(text);
+    return mentionsOwnProduct && mentionsMaintenance && asksToRepair;
+  }
+
   function isExplicitBuildRequest(query) {
     const text = String(query || "")
       .normalize("NFKC")
@@ -1446,7 +1454,9 @@
 
     const latestUserText = [...history].reverse().find((item) => item.role === "user")?.content || "";
     const buildKind = detectTaskAgent(history);
-     const explicitBuildRequest = isExplicitBuildRequest(latestUserText);
+     // Internal product maintenance is not a customer project-generation request.
+    const explicitBuildRequest = isExplicitBuildRequest(latestUserText) &&
+      !isCreatorFlowMaintenanceRequest(latestUserText);
     if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
       if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
       const projectBrief = latestUserText.slice(0, 12000);
