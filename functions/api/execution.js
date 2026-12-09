@@ -95,7 +95,7 @@ async function transitionTask(env, taskId, expected, next, result = null, error 
   return data;
 }
 async function commitFiles(env, repo, branch, files, message) {
-  const token = env.GITHUB_TOKEN;
+  const token = env.GITHUB_TOKEN_NEW || env.GITHUB_TOKEN;
   if (!token) throw new Error("Execution bridge is not configured: GITHUB_TOKEN is missing.");
   const base = `https://api.github.com/repos/${repo}`;
   let ref;
@@ -171,8 +171,8 @@ export async function onRequestPost({ request, env }) {
     total += file.content.length;
   }
   if (total > MAX_TOTAL_CHARS) return json({ error: "Combined file content exceeds the 120,000-character limit." }, 413, origin);
-  if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.GITHUB_TOKEN) {
-    return json({ error: "Execution bridge secrets are not configured. Add SUPABASE_SERVICE_ROLE_KEY and GITHUB_TOKEN as encrypted Cloudflare Pages secrets." }, 503, origin);
+  if (!env.SUPABASE_SERVICE_ROLE_KEY || !(env.GITHUB_TOKEN_NEW || env.GITHUB_TOKEN)) {
+    return json({ error: "Execution bridge secrets are not configured. Add SUPABASE_SERVICE_ROLE_KEY and GITHUB_TOKEN_NEW (or GITHUB_TOKEN) as encrypted Cloudflare Pages secrets." }, 503, origin);
   }
   const projectFiles = files.map(file => ({ ...file, path: `projects/${auth.user.id}/${file.path}` }));
   const payload = { user_id: auth.user.id, repository: repo, branch, message, files: projectFiles };
