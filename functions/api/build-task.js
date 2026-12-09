@@ -66,7 +66,15 @@ export async function onRequestPost({ request, env }) {
         taskId,
         userId: auth.user.id,
         prompt,
+        projectId: typeof body.projectId === "string" ? body.projectId.slice(0, 80) : "",
+        projectName: typeof body.projectName === "string" ? body.projectName.slice(0, 60) : "",
         projectContext: typeof body.projectContext === "string" ? body.projectContext.slice(0, 3000) : "",
+        existingFiles: Array.isArray(body.existingFiles) ? body.existingFiles.slice(0, 20).filter(file =>
+          typeof file?.path === "string" && file.path.length <= 180 &&
+          !file.path.startsWith("/") && !file.path.includes("\\") &&
+          !file.path.split("/").some(part => !part || part === "." || part === "..") &&
+          typeof file.content === "string" && file.content.length <= 30000
+        ) : [],
         recentHistory: Array.isArray(body.recentHistory) ? body.recentHistory.slice(-4) : []
       })
     });
