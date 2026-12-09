@@ -610,6 +610,18 @@ function buildDeterministicAppFallback(prompt) {
   ], setup_instructions:["Open index.html in a modern browser.","The demo stores tasks in local browser storage only.","Add authentication, server-side validation, and a database before production use."], implementation_steps:["Review and customize the starter interface for the requested workflow.","Replace local-only storage with authenticated server APIs.","Add automated tests and security review before launch."], acceptance_criteria:["Application page loads.","Users can add and remove local demo tasks.","Layout adapts to mobile screens."], blockers:["This fallback is a local starter, not a complete implementation of specialized business workflows."] };
 }
 
+function ensureRootPreviewEntry(files) {
+  if (!Array.isArray(files) || files.some(file => file?.path === "index.html")) return files;
+  const htmlFile = files.find(file => typeof file?.path === "string" && /\.html?$/i.test(file.path) && typeof file.content === "string" && /<html\b/i.test(file.content));
+  if (!htmlFile) return files;
+  const directory = htmlFile.path.includes("/") ? htmlFile.path.slice(0, htmlFile.path.lastIndexOf("/") + 1) : "";
+  const baseHref = directory || "./";
+  let html = htmlFile.content;
+  const baseTag = '<base href="' + baseHref.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '">';
+  if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, match => match + "\n" + baseTag);
+  else html = html.replace(/<html\b[^>]*>/i, match => match + "\n<head>" + baseTag + "</head>");
+  return [...files, { path: "index.html", language: "html", purpose: "Root direct-preview entry copied from " + htmlFile.path, content: html }];
+}
 export class BuilderTaskAgent extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
@@ -784,6 +796,9 @@ export class BuilderTaskAgent extends DurableObject {
             : buildDeterministicAppFallback(task.prompt);
           generationErrors.push("AI agents returned no files; deterministic runnable starter files were generated. Review and customize before production use.");
         }
+        // Repair a model naming mistake when a complete HTML page exists under another filename.
+        // Preserve its original asset directory through a <base> element in the root entry.
+        generated.files = ensureRootPreviewEntry(generated.files);
         const files = generated.files.slice(0, 20).filter(file =>
           typeof file?.path === "string" && file.path.length <= 180 &&
           !file.path.startsWith("/") && !file.path.includes("\\") &&
