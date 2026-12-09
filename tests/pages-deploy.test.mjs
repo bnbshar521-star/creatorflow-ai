@@ -9,7 +9,7 @@ async function withFetchMock(mock, run) {
   finally { globalThis.fetch = originalFetch; }
 }
 
-test("Pages deployment requires an encrypted API token and account ID", () => {
+test("Pages deployment requires an encrypted API token", () => {
   assert.equal(pagesDeploymentConfigured({ CLOUDFLARE_API_TOKEN: "long-enough-token-value" }), true);
   assert.equal(pagesDeploymentConfigured({ CLOUDFLARE_API_TOKEN: "short", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32) }), false);
   assert.equal(pagesDeploymentConfigured({ CLOUDFLARE_API_TOKEN: "long-enough-token-value", CLOUDFLARE_ACCOUNT_ID: "wrong" }), false);

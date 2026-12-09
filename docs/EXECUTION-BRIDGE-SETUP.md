@@ -45,7 +45,7 @@ The explicit Publish action creates a dedicated Cloudflare Pages project for a v
 Add these production settings to the CreatorFlow Pages project:
 
 1. `CLOUDFLARE_API_TOKEN` as an encrypted secret. Create a token with Cloudflare Pages Write permission for the account.
-2. `CLOUDFLARE_ACCOUNT_ID` as a plain-text variable containing the 32-character account ID.
+CreatorFlow already knows its account ID, so no second variable is needed.
 
 Unpublish deletes the Pages project created by CreatorFlow and then removes its publication record. Never reuse this token in browser code or customer project files.
 

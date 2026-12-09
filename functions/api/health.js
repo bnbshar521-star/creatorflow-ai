@@ -1,4 +1,5 @@
-const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";\nconst DEFAULT_CLOUDFLARE_ACCOUNT_ID = "59a5a1c21b4e3f8cc9dfffa593607d81";
+const ALLOWED_ORIGIN = "https://creatorflow-ai-at6.pages.dev";
+const DEFAULT_CLOUDFLARE_ACCOUNT_ID = "59a5a1c21b4e3f8cc9dfffa593607d81";
 const allowedOrigin = (origin) => !origin || origin === ALLOWED_ORIGIN ||
   /^https:\/\/[a-z0-9-]+\.creatorflow-ai-at6\.pages\.dev$/i.test(origin);
 
