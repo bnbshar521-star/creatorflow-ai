@@ -591,6 +591,20 @@ function buildDeterministicWebsiteFallback(prompt) {
   ], setup_instructions:["Open index.html in a browser.","Replace placeholder branding and contact details before publishing."], implementation_steps:["Review and customize the starter content.","Test navigation and responsive layout before publishing."], acceptance_criteria:["Home page loads.","Mobile navigation opens and closes.","Layout adapts to narrow screens."] };
 }
 
+
+function buildDeterministicAppFallback(prompt) {
+  const brief = String(prompt || "A useful web application").slice(0, 180)
+    .replace(/[&<>"]/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[ch]));
+  const html = '<!doctype html>\\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="' + brief + '"><title>App Starter</title><link rel="stylesheet" href="styles.css"></head><body><header><a class="brand" href="#">CreatorFlow App</a><span class="status">Local demo</span></header><main><section class="intro"><p class="eyebrow">APP STARTER</p><h1>Your workspace</h1><p class="brief">' + brief + '</p></section><section class="panel"><div class="panel-head"><div><h2>Quick tasks</h2><p>Try the working local interaction below.</p></div><span id="taskCount">0 items</span></div><form id="taskForm"><label for="taskInput">New task</label><div class="form-row"><input id="taskInput" maxlength="120" placeholder="Write a task…" required><button type="submit">Add task</button></div></form><ul id="taskList" aria-live="polite"></ul></section><p class="notice">Starter mode: data is stored in this browser only. Connect a secure backend and authentication before using real customer data.</p></main><script src="app.js"></script></body></html>';
+  const css = ':root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f4f6fb;font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-height:100vh}header{height:68px;padding:0 max(6%,calc((100% - 1080px)/2));display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid #e7eaf2}.brand{font-weight:800;color:#172033;text-decoration:none}.status{font-size:12px;color:#5269d8;background:#eef0ff;padding:7px 11px;border-radius:20px}main{width:min(900px,88%);margin:64px auto}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.15em;color:#5269d8}.intro h1{font-size:clamp(36px,6vw,58px);margin:8px 0}.brief{color:#667085;max-width:720px;line-height:1.7}.panel{background:#fff;border:1px solid #e5e8f0;border-radius:18px;padding:26px;margin-top:34px;box-shadow:0 12px 40px #18264a0b}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:16px}.panel h2{margin:0}.panel p{color:#667085;margin:6px 0 22px}#taskCount{font-size:13px;color:#667085}label{display:block;font-size:13px;font-weight:700;margin-bottom:8px}.form-row{display:flex;gap:10px}input{min-width:0;flex:1;padding:13px;border:1px solid #d8dce7;border-radius:10px;font:inherit}button{border:0;border-radius:10px;padding:0 18px;background:#354fd1;color:#fff;font:inherit;font-weight:700;cursor:pointer}button:hover{background:#293fb5}ul{list-style:none;padding:0;margin:20px 0 0}li{display:flex;align-items:center;justify-content:space-between;padding:12px 4px;border-top:1px solid #eef0f4;gap:12px}li button{padding:8px 11px;background:#eef0ff;color:#354fd1}.notice{font-size:12px;line-height:1.6;color:#7a8497;margin-top:18px}@media(max-width:560px){main{margin:38px auto}.panel{padding:18px}.form-row{flex-direction:column}.form-row button{padding:13px}}';
+  const js = 'const form=document.getElementById("taskForm"),input=document.getElementById("taskInput"),list=document.getElementById("taskList"),count=document.getElementById("taskCount");let tasks=[];try{const saved=JSON.parse(localStorage.getItem("creatorflow-starter-tasks")||"[]");if(Array.isArray(saved))tasks=saved.filter(x=>typeof x==="string").slice(0,50)}catch{}function render(){list.replaceChildren();tasks.forEach((task,index)=>{const li=document.createElement("li"),label=document.createElement("span"),remove=document.createElement("button");label.textContent=task;remove.type="button";remove.textContent="Remove";remove.setAttribute("aria-label","Remove "+task);remove.addEventListener("click",()=>{tasks.splice(index,1);persist()});li.append(label,remove);list.append(li)});count.textContent=tasks.length+" item"+(tasks.length===1?"":"s")}function persist(){try{localStorage.setItem("creatorflow-starter-tasks",JSON.stringify(tasks))}catch{}render()}form.addEventListener("submit",event=>{event.preventDefault();const value=input.value.trim();if(!value||tasks.length>=50)return;tasks.push(value);input.value="";persist();input.focus()});render();';
+  return { summary:"A functional local application starter was generated because AI code agents returned no files. It demonstrates a working task-list interaction; it is not a production backend.", app_goal:brief, files:[
+    {path:"index.html",language:"html",purpose:"Application entry page",content:html},
+    {path:"styles.css",language:"css",purpose:"Responsive application styling",content:css},
+    {path:"app.js",language:"javascript",purpose:"Working local task-list interaction",content:js}
+  ], setup_instructions:["Open index.html in a modern browser.","The demo stores tasks in local browser storage only.","Add authentication, server-side validation, and a database before production use."], implementation_steps:["Review and customize the starter interface for the requested workflow.","Replace local-only storage with authenticated server APIs.","Add automated tests and security review before launch."], acceptance_criteria:["Application page loads.","Users can add and remove local demo tasks.","Layout adapts to mobile screens."], blockers:["This fallback is a local starter, not a complete implementation of specialized business workflows."] };
+}
+
 export class BuilderTaskAgent extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
@@ -733,12 +747,10 @@ export class BuilderTaskAgent extends DurableObject {
           }
         }
         if (!generated || !Array.isArray(generated.files) || !generated.files.length) {
-          if (kind === "website_builder") {
-            generated = buildDeterministicWebsiteFallback(task.prompt);
-            generationErrors.push("AI agents returned no files; deterministic website starter was generated.");
-          } else {
-            throw new Error("The Builder could not produce source files after specialist retry and Developer fallback. " + generationErrors.join(" | ").slice(0, 300));
-          }
+          generated = kind === "website_builder"
+            ? buildDeterministicWebsiteFallback(task.prompt)
+            : buildDeterministicAppFallback(task.prompt);
+          generationErrors.push("AI agents returned no files; deterministic runnable starter files were generated. Review and customize before production use.");
         }
         const files = generated.files.slice(0, 20).filter(file =>
           typeof file?.path === "string" && file.path.length <= 180 &&
