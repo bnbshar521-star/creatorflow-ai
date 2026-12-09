@@ -13,10 +13,10 @@ test("accepts a coherent static website", () => {
   assert.equal(result.entry_file,"index.html");
 });
 
-test("reports missing local assets without pretending the project was executed", () => {
+test("rejects missing local assets so the direct preview is not broken", () => {
   const result = checkProjectFiles([{path:"index.html",content:'<html><body><img src="missing.png"></body></html>'}]);
-  assert.equal(result.passed,true);
-  assert.match(result.warnings.join(" "),/assets are not included/);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/Missing local HTML assets/);
 });
 
 test("rejects unsafe paths, duplicate paths, and invalid package JSON", () => {
@@ -30,8 +30,14 @@ test("rejects unsafe paths, duplicate paths, and invalid package JSON", () => {
   assert.match(result.errors.join(" "),/Unsafe|Duplicate|invalid JSON/i);
 });
 
-test("warns that module scripts need a build runtime", () => {
+test("rejects module scripts that the direct preview cannot execute", () => {
   const result = checkProjectFiles([{path:"index.html",content:'<html><body><script type="module" src="/src/main.js"></script></body></html>'}]);
-  assert.equal(result.passed,true);
-  assert.match(result.warnings.join(" "),/ES module scripts/);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/ES module scripts/);
+});
+
+test("rejects projects without a root index.html preview entry", () => {
+  const result = checkProjectFiles([{path:"README.md",content:"Project notes"}]);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/root index.html/);
 });
