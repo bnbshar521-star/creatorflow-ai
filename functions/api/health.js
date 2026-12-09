@@ -38,7 +38,15 @@ async function checkGithubRepository(token, repository) {
     });
     const data = await result.json().catch(() => ({}));
     if (!result.ok) return {
-      accessible: false, can_push: false, http_status: result.status,
+      accessible: false,
+      can_push: false,
+      http_status: result.status,
+      // GitHub's API message helps distinguish invalid credentials, missing access,
+      // organization policy restrictions, and rate limiting. Never include request headers.
+      github_message: typeof data?.message === "string" ? data.message.slice(0, 240) : null,
+      rate_limit_remaining: result.headers.get("x-ratelimit-remaining"),
+      rate_limit_reset: result.headers.get("x-ratelimit-reset"),
+      retry_after: result.headers.get("retry-after"),
       reason: result.status === 404 ? "repository_not_found_or_token_cannot_access_it" :
         result.status === 403 ? "github_rejected_token_or_rate_limited" : "github_repository_check_failed"
     };
