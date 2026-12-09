@@ -1202,8 +1202,8 @@
 
   function isCreatorFlowMaintenanceRequest(query) {
     const text = String(query || "").normalize("NFKC");
-    const mentionsOwnProduct = /creator\\s*flow|كريتور\\s*فلو|كرييتور\\s*فلو/i.test(text);
-    const mentionsMaintenance = /(?:builder|quality\\s*gate|بوابة\\s*الجودة|نظام\\s*البناء|محرك\\s*البناء)/i.test(text);
+    const mentionsOwnProduct = /creator\s*flow|كريتور\s*فلو|كرييتور\s*فلو/i.test(text);
+    const mentionsMaintenance = /(?:builder|quality\s*gate|بوابة\s*الجودة|نظام\s*البناء|محرك\s*البناء)/i.test(text);
     const asksToRepair = /(?:fix|repair|debug|inspect|audit|review|troubleshoot|صلح|إصلاح|اصلح|افحص|فحص|راجع|مشكلة|خلل)/i.test(text);
     return mentionsOwnProduct && mentionsMaintenance && asksToRepair;
   }
