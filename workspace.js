@@ -28,17 +28,30 @@
     $("buildBtn").disabled = value;
     $("buildBtn").textContent = value ? "Building…" : "Build project";
   }
-  async function accessToken() {
-    const { data, error } = await client.auth.getSession();
-    if (error || !data.session?.access_token) throw new Error("Your sign-in session expired. Please sign in again.");
-    return data.session.access_token;
+  async function accessToken(forceRefresh = false) {
+    let result = forceRefresh
+      ? await client.auth.refreshSession()
+      : await client.auth.getSession();
+    if (!forceRefresh && (!result.data?.session?.access_token ||
+        (result.data.session.expires_at && result.data.session.expires_at * 1000 < Date.now() + 60000))) {
+      result = await client.auth.refreshSession();
+    }
+    if (result.error || !result.data?.session?.access_token) {
+      throw new Error("Your sign-in session expired. Please sign in again.");
+    }
+    return result.data.session.access_token;
   }
   async function api(path, options = {}) {
-    const token = await accessToken();
-    const response = await fetch(path, {
+    let token = await accessToken();
+    const send = () => fetch(path, {
       ...options,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, ...(options.headers || {}) }
     });
+    let response = await send();
+    if (response.status === 401) {
+      token = await accessToken(true);
+      response = await send();
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Workspace request failed.");
     return data;
