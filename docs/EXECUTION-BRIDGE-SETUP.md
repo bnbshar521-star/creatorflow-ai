@@ -35,4 +35,18 @@ Repeat configuration for Preview only if preview deployments need the bridge. Sa
 
 - A successful Builder response means source files were generated and quality-reviewed; it does not mean the app was executed, tested in a runtime, or deployed.
 - Automatic persistence is implemented, but it remains inactive until the owner configures the three encrypted settings above and creates the dedicated repository.
-- Saving source code is not the same as running or publishing a customer project. Runtime execution, preview URLs, explicit production publishing, test gates, and rollback support remain future work.
+- Saving source code is not the same as running or publishing a customer project. Dedicated Cloudflare Pages deployment is now implemented for validated static websites after the owner configures CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Runtime execution and publishing of projects that require server-side APIs or databases remain future work.
+
+
+## Independent static website hosting
+
+The explicit Publish action creates a dedicated Cloudflare Pages project for a validated static website. Each project receives its own `https://<project-name>.pages.dev` address. Deployment uses Cloudflare Pages Direct Upload and stores the Pages project/deployment identifiers in `project_publications`.
+
+Add these production settings to the CreatorFlow Pages project:
+
+1. `CLOUDFLARE_API_TOKEN` as an encrypted secret. Create a token with Cloudflare Pages Write permission for the account.
+2. `CLOUDFLARE_ACCOUNT_ID` as a plain-text variable containing the 32-character account ID.
+
+Unpublish deletes the Pages project created by CreatorFlow and then removes its publication record. Never reuse this token in browser code or customer project files.
+
+Dedicated Pages deployment currently supports validated static websites only. Projects requiring server-side APIs, databases, package builds, or long-running processes are not published by this path. A separate Pages URL is not proof that application workflows work. Cloudflare usage is finite and may incur costs; do not promise unlimited capacity or zero-cost hosting.

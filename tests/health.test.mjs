@@ -13,7 +13,9 @@ const configuredEnv = (documents = 1) => ({
   },
   SUPABASE_SERVICE_ROLE_KEY: "a-secret-value-that-must-never-appear",
   GITHUB_TOKEN: "a-secret-value-that-must-never-appear",
-  PROJECTS_GITHUB_REPOSITORY: "example/creatorflow-projects",\n  CLOUDFLARE_API_TOKEN: "cloudflare-pages-token-must-never-appear",\n  CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+  PROJECTS_GITHUB_REPOSITORY: "example/creatorflow-projects",
+  CLOUDFLARE_API_TOKEN: "cloudflare-pages-token-must-never-appear",
+  CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
 });
 
 async function withGitHubMock(run) {
@@ -51,7 +53,11 @@ test("health reports configured bindings without exposing secret values", async 
     assert.equal(body.checks.supabase_service_role_secret, true);
     assert.equal(body.checks.github_token_secret, true);
     assert.equal(body.checks.github_repository_access, true);
-    assert.equal(body.checks.github_repository_write_access, true);\n    assert.equal(body.checks.independent_pages_deployment, true);\n    assert.equal(JSON.stringify(body).includes("cloudflare-pages-token-must-never-appear"), false);
+    assert.equal(body.checks.github_repository_write_access, true);
+    assert.equal(body.checks.independent_pages_deployment, true);
+    assert.equal(JSON.stringify(body).includes("cloudflare-pages-token-must-never-appear"), false);
+    assert.equal(body.checks.independent_pages_deployment, true);
+    assert.equal(JSON.stringify(body).includes("cloudflare-pages-token-must-never-appear"), false);
     assert.equal(JSON.stringify(body).includes(secret), false);
   });
 });
@@ -75,7 +81,11 @@ test("health identifies missing secrets without returning values", async () => {
   const body = await response.json();
   assert.equal(body.status, "needs_configuration");
   assert.ok(body.missing.includes("supabase_service_role_secret"));
-  assert.ok(body.missing.includes("github_token_secret"));\n  assert.ok(body.missing.includes("cloudflare_pages_token_secret"));\n  assert.ok(body.missing.includes("cloudflare_account_id"));
+  assert.ok(body.missing.includes("github_token_secret"));
+  assert.ok(body.missing.includes("cloudflare_pages_token_secret"));
+  assert.ok(body.missing.includes("cloudflare_account_id"));
+  assert.ok(body.missing.includes("cloudflare_pages_token_secret"));
+  assert.ok(body.missing.includes("cloudflare_account_id"));
 });
 
 test("health rejects untrusted origins", async () => {
