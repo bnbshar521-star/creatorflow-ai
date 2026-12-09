@@ -28,22 +28,23 @@ export async function onRequestOptions({ request }) {
 
 
 async function checkGithubRepository(token, repository) {
-  if (!token || !repository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
-    return { accessible: false, can_push: false, reason: "missing_configuration" };
+  if (!token || !repository || !/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(repository)) {
+    return { configured: !!token, accessible: false, can_push: false, reason: "missing_configuration" };
   }
   try {
     const result = await fetch(`https://api.github.com/repos/${repository}`, {
       headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
       signal: AbortSignal.timeout(8000)
     });
-    const data = await result.json().catch(() => ({}));
+    const raw = await result.text().catch(() => "");
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
     if (!result.ok) return {
-      accessible: false,
-      can_push: false,
-      http_status: result.status,
-      // GitHub's API message helps distinguish invalid credentials, missing access,
-      // organization policy restrictions, and rate limiting. Never include request headers.
-      github_message: typeof data?.message === "string" ? data.message.slice(0, 240) : null,
+      configured: true, accessible: false, can_push: false, http_status: result.status,
+      github_message: typeof data?.message === "string" ? data.message.slice(0, 240) : (raw ? raw.slice(0, 160) : null),
+      response_body_present: !!raw,
+      response_content_type: result.headers.get("content-type"),
+      github_request_id: result.headers.get("x-github-request-id"),
       rate_limit_remaining: result.headers.get("x-ratelimit-remaining"),
       rate_limit_reset: result.headers.get("x-ratelimit-reset"),
       retry_after: result.headers.get("retry-after"),
@@ -51,12 +52,13 @@ async function checkGithubRepository(token, repository) {
         result.status === 403 ? "github_rejected_token_or_rate_limited" : "github_repository_check_failed"
     };
     return {
-      accessible: true, can_push: data?.permissions?.push === true,
+      configured: true, accessible: true, can_push: data?.permissions?.push === true,
+      http_status: result.status,
       reason: data?.permissions?.push === true ? "ok" :
         data?.permissions?.push === false ? "token_lacks_repository_write_access" : "write_permission_not_confirmed"
     };
   } catch {
-    return { accessible: false, can_push: false, reason: "github_check_unreachable" };
+    return { configured: !!token, accessible: false, can_push: false, reason: "github_check_unreachable" };
   }
 }
 
@@ -104,8 +106,14 @@ export async function onRequestGet({ request, env }) {
     }
   }
 
-  const githubToken = env.GITHUB_TOKEN_NEW || env.GITHUB_TOKEN;
-  const github = await checkGithubRepository(githubToken, env.PROJECTS_GITHUB_REPOSITORY);
+  const githubTokenNew = env.GITHUB_TOKEN_NEW || "";
+  const githubTokenLegacy = env.GITHUB_TOKEN || "";
+  const [githubNew, githubLegacy] = await Promise.all([
+    checkGithubRepository(githubTokenNew, env.PROJECTS_GITHUB_REPOSITORY),
+    checkGithubRepository(githubTokenLegacy, env.PROJECTS_GITHUB_REPOSITORY)
+  ]);
+  const githubToken = githubTokenNew || githubTokenLegacy;
+  const github = githubTokenNew ? githubNew : githubLegacy;
   const checks = {
     ai: !!env.AI,
     search_database: !!env.SEARCH_DB,
@@ -134,7 +142,26 @@ export async function onRequestGet({ request, env }) {
       github_message: github.github_message || null,
       rate_limit_remaining: github.rate_limit_remaining || null,
       rate_limit_reset: github.rate_limit_reset || null,
-      retry_after: github.retry_after || null
+      retry_after: github.retry_after || null,
+      response_body_present: github.response_body_present ?? null,
+      response_content_type: github.response_content_type || null,
+      github_request_id: github.github_request_id || null
+    },
+    github_token_tests: {
+      GITHUB_TOKEN_NEW: {
+        configured: githubNew.configured,
+        accessible: githubNew.accessible,
+        can_push: githubNew.can_push,
+        http_status: githubNew.http_status || null,
+        reason: githubNew.reason
+      },
+      GITHUB_TOKEN: {
+        configured: githubLegacy.configured,
+        accessible: githubLegacy.accessible,
+        can_push: githubLegacy.can_push,
+        http_status: githubLegacy.http_status || null,
+        reason: githubLegacy.reason
+      }
     },
     search_gateway: {
       mode: env.SEARCH_GATEWAY ? "shared_sharded_durable_objects" : "bounded_per_isolate",
