@@ -185,8 +185,9 @@
     const doc = makePreviewDocument();
     if (!doc) { status("No HTML entry file is available to preview.", "error"); return; }
     const url = URL.createObjectURL(new Blob([doc], { type:"text/html;charset=utf-8" }));
-    const tab = window.open(url, "_blank", "noopener,noreferrer");
+    const tab = window.open(url, "_blank");
     if (!tab) { URL.revokeObjectURL(url); status("Allow pop-ups to open the preview in a new tab.", "error"); return; }
+    try { tab.opener = null; } catch {}
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   async function buildProject() {
