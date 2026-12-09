@@ -583,6 +583,33 @@ async function runBuilderTaskAgent(namespace, actorName, payload, timeoutMs = 12
   return data.result;
 }
 
+function findMissingLocalHtmlAssets(files) {
+  const known = new Set((Array.isArray(files) ? files : [])
+    .map(file => String(file?.path || "").replace(/^\.\//, "")));
+  const missing = new Set();
+  for (const file of (Array.isArray(files) ? files : [])) {
+    if (!/\.html?$/i.test(String(file?.path || "")) || typeof file.content !== "string") continue;
+    const htmlPath = String(file.path).replace(/^\.\//, "");
+    const refs = [];
+    for (const match of file.content.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/gi)) refs.push(match[1].trim());
+    for (const ref of refs) {
+      if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue;
+      const clean = ref.split(/[?#]/, 1)[0].replace(/^\.\//, "");
+      if (!clean) continue;
+      const parts = (clean.startsWith("/") ? [] : htmlPath.split("/").slice(0, -1)).concat(clean.replace(/^\//, "").split("/"));
+      const resolved = [];
+      for (const part of parts) {
+        if (!part || part === ".") continue;
+        if (part === "..") { if (resolved.length) resolved.pop(); }
+        else resolved.push(part);
+      }
+      const path = resolved.join("/");
+      if (path && !known.has(path)) missing.add(path);
+    }
+  }
+  return [...missing].slice(0, 12);
+}
+
 function buildDeterministicWebsiteFallback(prompt) {
   const brief = String(prompt || "A modern responsive website").slice(0, 180)
     .replace(/[&<>"]/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[ch]));
@@ -799,6 +826,56 @@ export class BuilderTaskAgent extends DurableObject {
         // Repair a model naming mistake when a complete HTML page exists under another filename.
         // Preserve its original asset directory through a <base> element in the root entry.
         generated.files = ensureRootPreviewEntry(generated.files);
+
+        // A valid index.html is not enough: every local stylesheet, script, image,
+        // and other referenced asset must exist in the saved project. Ask the
+        // specialist to generate missing files before the project enters review.
+        let missingAssets = findMissingLocalHtmlAssets(generated.files);
+        for (let assetAttempt = 1; assetAttempt <= 2 && missingAssets.length; assetAttempt += 1) {
+          try {
+            const completedAssets = await runBuilderTaskAgent(namespace, actorName, {
+              latestUserMessage: "Complete the missing local assets for the existing website. Do not redesign or remove working content.",
+              recentHistory: [],
+              conversationMemory: "",
+              reviewFindings: JSON.stringify({ missing_local_asset_paths: missingAssets }),
+              draftReply: JSON.stringify({
+                task: "COMPLETE_MISSING_LOCAL_ASSETS",
+                original_user_request: task.prompt,
+                missing_file_paths: missingAssets,
+                current_project_files: generated.files.map(file => ({
+                  path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content
+                })),
+                instructions: [
+                  "Return complete source files for every missing path listed above.",
+                  "Use the exact requested paths so existing HTML references resolve.",
+                  "Preserve the current index.html and its design; do not replace it with a generic template.",
+                  "Implement CSS that styles the existing HTML classes and responsive layouts.",
+                  "Implement JavaScript that only binds to elements that exist and safely handles missing optional elements.",
+                  "Return only valid JSON with a non-empty files array. Do not return a plan or claim tests were run."
+                ]
+              }).slice(0, 26000)
+            }, 120000);
+            if (!Array.isArray(completedAssets.files) || !completedAssets.files.length) break;
+            const additions = completedAssets.files.filter(file =>
+              typeof file?.path === "string" && file.path.length <= 180 &&
+              !file.path.startsWith("/") && !file.path.includes("\\\\") &&
+              !file.path.split("/").some(part => !part || part === "." || part === "..") &&
+              typeof file.content === "string" && file.content.length > 0 && file.content.length <= 30000
+            );
+            if (!additions.length) break;
+            const merged = new Map(generated.files.map(file => [file.path, file]));
+            for (const asset of additions) merged.set(asset.path, asset);
+            generated.files = Array.from(merged.values());
+            missingAssets = findMissingLocalHtmlAssets(generated.files);
+          } catch (error) {
+            generationErrors.push("Missing-asset completion failed: " + String(error?.message || "unknown error").slice(0, 160));
+            break;
+          }
+        }
+        if (missingAssets.length) {
+          throw new Error("Builder could not complete all locally referenced assets: " + missingAssets.join(", ") + ". The incomplete project was not marked ready.");
+        }
+
         const rootEntry = generated.files.find(file => typeof file?.path === "string" && file.path.toLowerCase() === "index.html");
         if (!rootEntry || !/<html\b/i.test(rootEntry.content) || !/<body\b/i.test(rootEntry.content)) {
           throw new Error("Builder could not produce a valid root index.html preview entry. No project was marked complete; please retry with a clearer project brief.");
