@@ -85,8 +85,35 @@
     if (projects[0]) return loadProject(projects[0].id);
     clearWorkspace();
   }
+  function updateDirectPreviewLink() {
+    const row = document.querySelector(".build-row");
+    if (!row) return;
+    let link = $("buildPreviewLink");
+    if (!link) {
+      link = document.createElement("a");
+      link.id = "buildPreviewLink";
+      link.className = "btn ghost hidden";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Open direct preview";
+      link.setAttribute("aria-label", "Open the generated project preview directly");
+      const buildButton = $("buildBtn");
+      if (buildButton?.nextSibling) row.insertBefore(link, buildButton.nextSibling);
+      else row.appendChild(link);
+    }
+    const hasHtml = files.some(file => /(^|\\/)index\\.html$/i.test(file.path) || /\\.html$/i.test(file.path));
+    if (!activeProject?.id || !hasHtml) {
+      link.classList.add("hidden");
+      link.removeAttribute("href");
+      return;
+    }
+    link.href = new URL("/workspace.html?project_id=" + encodeURIComponent(activeProject.id) + "&view=preview", location.origin).href;
+    link.classList.remove("hidden");
+  }
+
   function clearWorkspace() {
     activeProject = null; files = []; selectedPath = "";
+    updateDirectPreviewLink();
     $("projectTitle").textContent = "Create a website or app";
     $("projectBadge").textContent = "No project selected";
     $("projectName").value = "";
@@ -119,6 +146,7 @@
       $("projectName").value = activeProject.name;
       $("projectBadge").textContent = files.length + " saved files";
       $("fileCount").textContent = files.length + " files";
+      updateDirectPreviewLink();
     $("downloadProjectBtn").disabled = files.length === 0;
       renderFiles();
       renderProjectList();
