@@ -14,8 +14,8 @@ body.preview-only{overflow:hidden}
 body.preview-only .top{height:54px;padding:0 16px}
 body.preview-only .brand span{font-size:11px}
 body.preview-only .top-actions #downloadProjectBtn,body.preview-only .top-actions #signOutBtn{display:none!important}
-body.preview-only #editProjectBtn{display:inline-flex!important;text-decoration:none}
-body.preview-only .layout{display:block!important;max-width:none;min-height:calc(100vh - 54px);padding:0}
+body.preview-only #editProjectBtn:not(.hidden){display:inline-flex!important;text-decoration:none}
+body.preview-only .layout:not(.hidden){display:block!important;max-width:none;min-height:calc(100vh - 54px);padding:0}
 body.preview-only .side,body.preview-only .hero,body.preview-only .builder,body.preview-only .files{display:none!important}
 body.preview-only .main{display:block;min-height:calc(100vh - 54px);padding:0;border:0;border-radius:0;background:transparent}
 body.preview-only .workbench{display:block;min-height:calc(100vh - 54px);height:calc(100vh - 54px)}
