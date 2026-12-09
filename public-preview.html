@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#080c14">
+<title>Public project · CreatorFlow</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080c14;color:#eef3fb;font:14px/1.5 system-ui,sans-serif}.bar{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid #263449;background:#0a101b}.brand{font-weight:700}.brand span{color:#7caaff}.name{color:#9aabc1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:14px}.frame{display:block;width:100%;height:calc(100vh - 54px);border:0;background:white}.message{padding:24px;max-width:700px;margin:10vh auto;text-align:center;color:#b7c5d8}.message strong{display:block;color:#fff;margin-bottom:8px;font-size:18px}.message.error{color:#f1a0a0}
+</style>
+</head>
+<body>
+<header class="bar"><div class="brand">CreatorFlow <span>Public site</span></div><div class="name" id="projectName">Loading project…</div></header>
+<div id="message" class="message"><strong>Loading your website</strong>Please wait.</div>
+<iframe id="siteFrame" class="frame" title="Published website" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" hidden></iframe>
+<script>
+(function(){
+  "use strict";
+  const params = new URLSearchParams(location.search);
+  const slug = params.get("slug") || "";
+  const requestedFile = params.get("file") || "index.html";
+  const message = document.getElementById("message");
+  const frame = document.getElementById("siteFrame");
+  const projectName = document.getElementById("projectName");
+
+  function showError(text) {
+    message.className = "message error";
+    message.textContent = text;
+    frame.hidden = true;
+  }
+  function localPath(from, reference) {
+    const ref = String(reference || "").trim();
+    if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) return "";
+    try {
+      const base = new URL("https://creatorflow-local.invalid/" + from.replace(/^\/+/, ""));
+      const url = new URL(ref, base);
+      if (url.origin !== "https://creatorflow-local.invalid") return "";
+      return decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    } catch { return ""; }
+  }
+  function svgData(content) {
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(content);
+  }
+  function cssWithLocalSvg(css, from, byPath) {
+    return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, function(full, quote, reference) {
+      const path = localPath(from, reference);
+      const file = path ? byPath.get(path) : null;
+      if (file && /\.svg$/i.test(path)) return "url('" + svgData(file.content) + "')";
+      return full;
+    });
+  }
+  function buildDocument(entryPath, byPath) {
+    const entry = byPath.get(entryPath);
+    if (!entry) throw new Error("The requested page does not exist in this project.");
+    const parsed = new DOMParser().parseFromString(entry.content, "text/html");
+    parsed.querySelectorAll("base,meta[http-equiv]").forEach(node => node.remove());
+
+    parsed.querySelectorAll('link[rel~="stylesheet"][href]').forEach(link => {
+      const href = link.getAttribute("href") || "";
+      const path = localPath(entryPath, href);
+      const file = path ? byPath.get(path) : null;
+      if (!file || !/\.css$/i.test(path)) return;
+      const style = parsed.createElement("style");
+      style.textContent = cssWithLocalSvg(file.content, path, byPath);
+      link.replaceWith(style);
+    });
+
+    parsed.querySelectorAll("script[src]").forEach(script => {
+      const src = script.getAttribute("src") || "";
+      const path = localPath(entryPath, src);
+      const file = path ? byPath.get(path) : null;
+      if (!file || !/\.js$/i.test(path)) return;
+      const inline = parsed.createElement("script");
+      for (const attribute of Array.from(script.attributes)) {
+        const name = attribute.name.toLowerCase();
+        if (name !== "src" && name !== "integrity" && name !== "crossorigin") inline.setAttribute(attribute.name, attribute.value);
+      }
+      inline.textContent = file.content;
+      script.replaceWith(inline);
+    });
+
+    parsed.querySelectorAll("img[src],source[src]").forEach(node => {
+      const src = node.getAttribute("src") || "";
+      const path = localPath(entryPath, src);
+      const file = path ? byPath.get(path) : null;
+      if (file && /\.svg$/i.test(path)) node.setAttribute("src", svgData(file.content));
+      else if (file && /^data:image\//i.test(file.content)) node.setAttribute("src", file.content);
+    });
+
+    parsed.querySelectorAll("a[href]").forEach(anchor => {
+      const href = anchor.getAttribute("href") || "";
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href)) return;
+      const path = localPath(entryPath, href);
+      if (!path || !/\.html?$/i.test(path) || !byPath.has(path)) return;
+      const hashIndex = href.indexOf("#");
+      const hash = hashIndex >= 0 ? href.slice(hashIndex) : "";
+      anchor.setAttribute("href", "/public-preview.html?slug=" + encodeURIComponent(slug) + "&file=" + encodeURIComponent(path) + hash);
+    });
+
+    const policy = parsed.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = "default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:; font-src data: https:; connect-src https:; form-action https:; frame-src https:; object-src 'none'; base-uri 'none'";
+    parsed.head.prepend(policy);
+    return "<!doctype html>\n" + parsed.documentElement.outerHTML;
+  }
+
+  async function start() {
+    if (!/^[0-9a-f-]{36}$/i.test(slug)) throw new Error("This public project link is invalid.");
+    const response = await fetch("/api/public-project?slug=" + encodeURIComponent(slug), { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not load the published website.");
+    const byPath = new Map((data.files || []).map(file => [file.path, file]));
+    const doc = buildDocument(requestedFile, byPath);
+    document.title = (data.project?.name || "Public project") + " · CreatorFlow";
+    projectName.textContent = data.project?.name || "Published website";
+    frame.srcdoc = doc;
+    frame.hidden = false;
+    message.hidden = true;
+  }
+  start().catch(error => showError(error.message || "Could not load this website."));
+})();
+</script>
+</body>
+</html>

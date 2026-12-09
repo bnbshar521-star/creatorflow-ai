@@ -127,6 +127,7 @@
   function clearWorkspace() {
     activeProject = null; files = []; selectedPath = "";
     updateDirectPreviewLink();
+    resetPublicationUi();
     $("projectTitle").textContent = "Create a website or app";
     $("projectBadge").textContent = "No project selected";
     $("projectName").value = "";
@@ -165,6 +166,7 @@
       renderProjectList();
       if (selectedPath) selectFile(selectedPath);
       refreshPreview();
+      await refreshPublication();
       status("Project loaded.", "ok");
     } catch (error) { status(error.message, "error"); }
   }
@@ -373,6 +375,78 @@
     } catch (error) { status(error.message, "error"); }
     finally { setBusy(false); }
   }
+  function resetPublicationUi() {
+    const publish = $("publishProjectBtn");
+    const unpublish = $("unpublishProjectBtn");
+    const link = $("publicProjectLink");
+    if (publish) publish.disabled = true;
+    if (unpublish) unpublish.hidden = true;
+    if (link) { link.hidden = true; link.removeAttribute("href"); }
+  }
+  async function refreshPublication() {
+    resetPublicationUi();
+    if (!activeProject?.id) return;
+    const publish = $("publishProjectBtn");
+    if (publish) publish.disabled = !files.some(file => file.path.toLowerCase() === "index.html");
+    try {
+      const data = await api("/api/publish-project?project_id=" + encodeURIComponent(activeProject.id));
+      const link = $("publicProjectLink");
+      const unpublish = $("unpublishProjectBtn");
+      if (data.published && data.public_url) {
+        if (link) { link.href = data.public_url; link.hidden = false; link.textContent = "Open public site"; }
+        if (unpublish) unpublish.hidden = false;
+        if (publish) publish.hidden = true;
+      } else if (publish) {
+        publish.hidden = false;
+      }
+    } catch (error) {
+      if (publish) { publish.hidden = false; publish.disabled = !files.some(file => file.path.toLowerCase() === "index.html"); }
+    }
+  }
+  async function publishProject() {
+    if (!activeProject?.id) return;
+    if (!window.confirm("Publish this website so anyone with its link can view it? Only the static front end will be public.")) return;
+    const button = $("publishProjectBtn");
+    button.disabled = true;
+    status("Checking the website and publishing a public link…");
+    try {
+      const data = await api("/api/publish-project", {
+        method: "POST",
+        body: JSON.stringify({ project_id: activeProject.id, action: "publish" })
+      });
+      if (!data.published || !data.public_url) throw new Error("The public link was not confirmed.");
+      const link = $("publicProjectLink");
+      link.href = data.public_url;
+      link.hidden = false;
+      link.textContent = "Open public site";
+      $("unpublishProjectBtn").hidden = false;
+      button.hidden = true;
+      status("Website published. Anyone with the link can view it.", "ok");
+    } catch (error) {
+      status(error.message || "Could not publish the website.", "error");
+      button.disabled = false;
+    }
+  }
+  async function unpublishProject() {
+    if (!activeProject?.id) return;
+    if (!window.confirm("Unpublish this website? Its public link will stop working.")) return;
+    const button = $("unpublishProjectBtn");
+    button.disabled = true;
+    try {
+      await api("/api/publish-project", {
+        method: "POST",
+        body: JSON.stringify({ project_id: activeProject.id, action: "unpublish" })
+      });
+      resetPublicationUi();
+      const publish = $("publishProjectBtn");
+      publish.hidden = false;
+      publish.disabled = !files.some(file => file.path.toLowerCase() === "index.html");
+      status("Public link disabled. The project remains private in your workspace.", "ok");
+    } catch (error) {
+      status(error.message || "Could not unpublish the website.", "error");
+      button.disabled = false;
+    }
+  }
   async function saveCurrentFile() {
     const content = $("fileEditor").value;
     if (!activeProject || !selectedPath) return;
@@ -470,7 +544,7 @@
     $("fileList").textContent = "Your generated files will appear here.";
     $("fileEditor").value = ""; $("fileEditor").disabled = true;
     $("saveFileBtn").disabled = true; $("downloadFileBtn").disabled = true;
-    clearPreview(); renderProjectList(); status("Describe your new project.");
+    clearPreview(); resetPublicationUi(); renderProjectList(); status("Describe your new project.");
   }
   async function init() {
     if (!client) { showSignedOut(); authStatus("Sign-in service could not load. Refresh and try again."); return; }
@@ -483,6 +557,8 @@
     $("buildBtn").addEventListener("click", buildProject);
     $("newProjectBtn").addEventListener("click", startNewProject);
     $("saveFileBtn").addEventListener("click", saveCurrentFile);
+    $("publishProjectBtn").addEventListener("click", publishProject);
+    $("unpublishProjectBtn").addEventListener("click", unpublishProject);
     $("downloadFileBtn").addEventListener("click", downloadCurrentFile);
     $("downloadProjectBtn").addEventListener("click", downloadProjectZip);
     $("refreshPreviewBtn").addEventListener("click", refreshPreview);
