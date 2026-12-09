@@ -611,7 +611,7 @@ function buildDeterministicAppFallback(prompt) {
 }
 
 function ensureRootPreviewEntry(files) {
-  if (!Array.isArray(files) || files.some(file => file?.path === "index.html")) return files;
+  if (!Array.isArray(files) || files.some(file => typeof file?.path === "string" && file.path.toLowerCase() === "index.html")) return files;
   const htmlFile = files.find(file => typeof file?.path === "string" && /\.html?$/i.test(file.path) && typeof file.content === "string" && /<html\b/i.test(file.content));
   if (!htmlFile) return files;
   const directory = htmlFile.path.includes("/") ? htmlFile.path.slice(0, htmlFile.path.lastIndexOf("/") + 1) : "";
@@ -707,8 +707,8 @@ export class BuilderTaskAgent extends DurableObject {
         const kind = builderKindForTask(task.prompt, task.blueprint?.project_type);
         const namespace = kind === "app_builder" ? this.env.APP_BUILDER : this.env.WEBSITE_BUILDER;
         const baseInstruction = kind === "app_builder"
-          ? "Implement a coherent, runnable application using Cloudflare Pages + Pages Functions + Supabase when backend features are required. Return actual complete source files, not a plan. Never claim tests or deployment."
-          : "Implement a complete responsive website using semantic HTML, CSS and accessible JavaScript compatible with Cloudflare Pages. Return actual complete source files, not a plan. Never claim execution or deployment.";
+          ? "Implement a coherent, runnable application using Cloudflare Pages + Pages Functions + Supabase when backend features are required. Return actual complete source files, not a plan. A valid root-level index.html containing a complete HTML document is mandatory for direct preview. Never claim tests or deployment."
+          : "Implement a complete responsive website using semantic HTML, CSS and accessible JavaScript compatible with Cloudflare Pages. Return actual complete source files, not a plan. A valid root-level index.html containing a complete HTML document is mandatory for direct preview. Never claim execution or deployment.";
         const revisionInstruction = task.projectId
           ? " REVISION MODE: this is an existing saved project named " + task.projectName + ". Treat the supplied existing_project_files as the source of truth. Modify the existing project in place, preserve unrelated working features, keep compatible filenames and architecture, and return full contents for every changed file plus new files. Do not replace it with a generic demo, unrelated template, About page, or task-list starter. If the request is only a change, do not regenerate unchanged files."
           : " NEW PROJECT MODE: build the complete requested site/app from scratch, not a single placeholder page.";
@@ -754,8 +754,8 @@ export class BuilderTaskAgent extends DurableObject {
         };
         try {
           generated = await runBuilderTaskAgent(namespace, actorName, payload, 180000);
-          if (!Array.isArray(generated.files) || !generated.files.length) {
-            generationErrors.push("Specialist builder returned an empty files array.");
+          if (!Array.isArray(generated.files) || !generated.files.length || !generated.files.some(file => typeof file?.path === "string" && /\.html?$/i.test(file.path) && typeof file.content === "string" && /<html\b/i.test(file.content))) {
+            generationErrors.push("Specialist builder returned no complete HTML document; retrying with the mandatory preview-entry requirement.");
             generated = null;
           }
         } catch (error) {
@@ -764,8 +764,8 @@ export class BuilderTaskAgent extends DurableObject {
         if (!generated) {
           try {
             generated = await runBuilderTaskAgent(namespace, actorName, compactPayload, 180000);
-            if (!Array.isArray(generated.files) || !generated.files.length) {
-              generationErrors.push("Specialist retry returned no files.");
+            if (!Array.isArray(generated.files) || !generated.files.length || !generated.files.some(file => typeof file?.path === "string" && /\.html?$/i.test(file.path) && typeof file.content === "string" && /<html\b/i.test(file.content))) {
+              generationErrors.push("Specialist retry returned no complete HTML document.");
               generated = null;
             }
           } catch (error) {
@@ -784,8 +784,8 @@ export class BuilderTaskAgent extends DurableObject {
               }).slice(0, 4200)
             };
             const fallback = await runBuilderTaskAgent(this.env.DEVELOPER_AGENT, actorName, developerPayload, 180000);
-            if (Array.isArray(fallback.files) && fallback.files.length) generated = fallback;
-            else generationErrors.push("Developer fallback returned no files.");
+            if (Array.isArray(fallback.files) && fallback.files.length && fallback.files.some(file => typeof file?.path === "string" && /\.html?$/i.test(file.path) && typeof file.content === "string" && /<html\b/i.test(file.content))) generated = fallback;
+            else generationErrors.push("Developer fallback returned no complete HTML document.");
           } catch (error) {
             generationErrors.push(String(error?.message || "Developer fallback failed.").slice(0, 180));
           }
@@ -799,6 +799,10 @@ export class BuilderTaskAgent extends DurableObject {
         // Repair a model naming mistake when a complete HTML page exists under another filename.
         // Preserve its original asset directory through a <base> element in the root entry.
         generated.files = ensureRootPreviewEntry(generated.files);
+        const rootEntry = generated.files.find(file => typeof file?.path === "string" && file.path.toLowerCase() === "index.html");
+        if (!rootEntry || !/<html\b/i.test(rootEntry.content) || !/<body\b/i.test(rootEntry.content)) {
+          throw new Error("Builder could not produce a valid root index.html preview entry. No project was marked complete; please retry with a clearer project brief.");
+        }
         const files = generated.files.slice(0, 20).filter(file =>
           typeof file?.path === "string" && file.path.length <= 180 &&
           !file.path.startsWith("/") && !file.path.includes("\\") &&
