@@ -92,7 +92,7 @@ export async function onRequestGet({ request, env }) {
     const publication = Array.isArray(rows) ? rows[0] : null;
     return reply({
       published: !!publication,
-      public_url: publication ? new URL("/public-preview.html?slug=" + encodeURIComponent(publication.slug), request.url).href : null,
+      public_url: publication ? new URL("/p/" + encodeURIComponent(publication.slug), request.url).href : null,
       published_at: publication?.published_at || null
     }, 200, origin);
   } catch (error) {
@@ -147,7 +147,7 @@ export async function onRequestPost({ request, env }) {
       published: true,
       project_id: projectId,
       project_name: project.name,
-      public_url: new URL("/public-preview.html?slug=" + encodeURIComponent(slug), request.url).href,
+      public_url: new URL("/p/" + encodeURIComponent(slug), request.url).href,
       published_at: new Date().toISOString()
     }, 200, origin);
   } catch (error) {
