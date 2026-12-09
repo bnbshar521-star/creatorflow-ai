@@ -148,6 +148,7 @@
     $("previewFrame").classList.add("hidden");
     $("previewEmpty").classList.remove("hidden");
     $("refreshPreviewBtn").disabled = true;
+    $("openPreviewBtn").disabled = true;
   }
   function makePreviewDocument() {
     const htmlFile = files.find(f => /(^|\/)index\.html$/i.test(f.path)) || files.find(f => /\.html$/i.test(f.path));
@@ -178,6 +179,15 @@
     $("previewFrame").classList.remove("hidden");
     $("previewEmpty").classList.add("hidden");
     $("refreshPreviewBtn").disabled = false;
+    $("openPreviewBtn").disabled = false;
+  }
+  function openPreview() {
+    const doc = makePreviewDocument();
+    if (!doc) { status("No HTML entry file is available to preview.", "error"); return; }
+    const url = URL.createObjectURL(new Blob([doc], { type:"text/html;charset=utf-8" }));
+    const tab = window.open(url, "_blank", "noopener,noreferrer");
+    if (!tab) { URL.revokeObjectURL(url); status("Allow pop-ups to open the preview in a new tab.", "error"); return; }
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   async function buildProject() {
     if (busy) return;
@@ -186,8 +196,16 @@
     if (!prompt) { status("Describe the website or app first.", "error"); return; }
     setBusy(true); status("Architecting, reviewing, and generating project files…");
     try {
+      const existingFiles = activeProject ? files.map(file => ({ path:file.path, content:file.content })) : [];
+      const revisionPrompt = activeProject
+        ? "PROJECT REVISION REQUEST. Update the existing project; do not create an unrelated starter or replace the project with a different demo. Preserve every existing working feature and file unless the requested change requires it. Return complete updated file contents for changed files and any genuinely new files. User request: " + prompt
+        : prompt;
       const started = await api("/api/build-task", { method:"POST", body:JSON.stringify({
-        prompt, projectContext:activeProject?.brief || "",
+        prompt:revisionPrompt,
+        projectId:activeProject?.id || "",
+        projectName:activeProject?.name || name,
+        projectContext:activeProject?.brief || "",
+        existingFiles,
         recentHistory: []
       }) });
       if (!started.task_id) throw new Error("The Builder did not return a task ID.");
@@ -374,6 +392,7 @@
     $("downloadFileBtn").addEventListener("click", downloadCurrentFile);
     $("downloadProjectBtn").addEventListener("click", downloadProjectZip);
     $("refreshPreviewBtn").addEventListener("click", refreshPreview);
+    $("openPreviewBtn").addEventListener("click", openPreview);
     $("fileEditor").addEventListener("input", () => { $("saveFileBtn").textContent="Save changes"; });
     client.auth.onAuthStateChange((_event,nextSession) => {
       session = nextSession;
