@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkPublicProjectFiles } from "../functions/lib/public-project.js";\nimport { onRequestGet as servePublicProjectRoute } from "../functions/p/[slug].js";
+import { checkPublicProjectFiles } from "../functions/lib/public-project.js";
+import { onRequestGet as servePublicProjectRoute } from "../functions/p/[slug].js";
 
 const validSite = [
   { path: "index.html", content: '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>مرحبا</h1><script src="app.js"></script></body></html>' },
