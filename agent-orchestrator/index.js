@@ -621,6 +621,12 @@ export class BuilderTaskAgent extends DurableObject {
       if (existing && existing.taskId === taskId) return Response.json({ task: existing });
       const task = {
         taskId, userId, prompt,
+        projectId: String(input.projectId || "").slice(0, 80),
+        projectName: String(input.projectName || "").slice(0, 60),
+        existingFiles: Array.isArray(input.existingFiles) ? input.existingFiles.slice(0, 20).map(file => ({
+          path: String(file?.path || "").slice(0, 180),
+          content: String(file?.content || "").slice(0, 30000)
+        })) : [],
         projectContext: String(input.projectContext || "").slice(0, 3000),
         recentHistory: Array.isArray(input.recentHistory) ? input.recentHistory.slice(-4).map(item => ({
           role: item?.role === "assistant" ? "assistant" : "user",
@@ -683,14 +689,29 @@ export class BuilderTaskAgent extends DurableObject {
         await save({ status: "running", progress: 35 });
         const kind = builderKindForTask(task.prompt, task.blueprint?.project_type);
         const namespace = kind === "app_builder" ? this.env.APP_BUILDER : this.env.WEBSITE_BUILDER;
-        const instruction = kind === "app_builder"
-          ? "Implement a coherent, runnable MVP using the existing Cloudflare Pages + Pages Functions + Supabase stack. For an online store include catalogue, product details, search/filter, cart, server-validated order creation, stock validation, customer order history, admin-only product/order management, migrations, complete endpoints, and meaningful tests. Return actual source files, not a plan. Never claim tests or deployment."
-          : "Implement a complete responsive website using semantic HTML, CSS and accessible JavaScript compatible with Cloudflare Pages. Return actual source files, not a plan. Never claim execution or deployment.";
+        const baseInstruction = kind === "app_builder"
+          ? "Implement a coherent, runnable application using Cloudflare Pages + Pages Functions + Supabase when backend features are required. Return actual complete source files, not a plan. Never claim tests or deployment."
+          : "Implement a complete responsive website using semantic HTML, CSS and accessible JavaScript compatible with Cloudflare Pages. Return actual complete source files, not a plan. Never claim execution or deployment.";
+        const revisionInstruction = task.projectId
+          ? " REVISION MODE: this is an existing saved project named " + task.projectName + ". Treat the supplied existing_project_files as the source of truth. Modify the existing project in place, preserve unrelated working features, keep compatible filenames and architecture, and return full contents for every changed file plus new files. Do not replace it with a generic demo, unrelated template, About page, or task-list starter. If the request is only a change, do not regenerate unchanged files."
+          : " NEW PROJECT MODE: build the complete requested site/app from scratch, not a single placeholder page.";
+        const existingProjectFiles = [];
+        let existingBudget = 0;
+        for (const file of (task.existingFiles || [])) {
+          const content = String(file.content || "");
+          if (!file.path || !content || existingBudget + content.length > 12000) break;
+          existingProjectFiles.push({ path:file.path, content });
+          existingBudget += content.length;
+        }
         const payload = {
           latestUserMessage: task.prompt,
           recentHistory: task.recentHistory.slice(-2),
           conversationMemory: task.projectContext.slice(0, 700),
-          draftReply: JSON.stringify({ approved_architecture_blueprint: task.blueprint, instruction }).slice(0, 7000)
+          draftReply: JSON.stringify({
+            approved_architecture_blueprint: task.blueprint,
+            existing_project: task.projectId ? { id:task.projectId, name:task.projectName, files:existingProjectFiles } : null,
+            instruction: baseInstruction + revisionInstruction + " Return a files array containing complete source files with path, language, purpose, content. Keep all paths safe and preserve project completeness."
+          }).slice(0, 16000)
         };
         let generated = null;
         const generationErrors = [];
@@ -705,7 +726,13 @@ export class BuilderTaskAgent extends DurableObject {
               requirements: (task.blueprint?.requirements || []).slice(0, 5),
               pages: (task.blueprint?.pages || []).slice(0, 3)
             },
-            instruction: "SOURCE-CODE TASK. Return ONLY valid JSON. The files array is mandatory and must contain 3-5 COMPLETE runnable files, not snippets or a plan. Website: create index.html, styles.css, app.js and only essential extras. App: create the smallest runnable vertical slice with its required server/schema files. Every file requires path, language, purpose, content. Keep each file concise enough to fit the response. Do not omit file contents. Do not claim tests or deployment."
+            existing_project_files: existingProjectFiles,
+            project_name: task.projectName,
+            project_id: task.projectId,
+            instruction: (task.projectId
+              ? "REVISION TASK: update the existing project using the supplied files. Do not generate an unrelated demo. Preserve all unrelated features and filenames. Return complete contents for changed/new files only."
+              : "NEW PROJECT TASK: build the requested project from scratch, not a placeholder page.")
+              + " Return ONLY valid JSON. The files array is mandatory and must contain complete runnable source files, not snippets or a plan. Every file requires path, language, purpose, content. Do not claim tests or deployment."
           }).slice(0, 4200)
         };
         try {
