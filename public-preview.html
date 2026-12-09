@@ -18,7 +18,8 @@
 (function(){
   "use strict";
   const params = new URLSearchParams(location.search);
-  const pathMatch = location.pathname.match(/^\\/p\\/([0-9a-f-]{36})\\/?$/i);\n  const slug = pathMatch?.[1] || params.get("slug") || "";
+  const pathMatch = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
+  const slug = pathMatch?.[1] || params.get("slug") || "";
   const requestedFile = params.get("file") || "index.html";
   const message = document.getElementById("message");
   const frame = document.getElementById("siteFrame");
