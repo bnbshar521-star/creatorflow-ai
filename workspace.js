@@ -2,6 +2,10 @@
   "use strict";
   const SUPABASE_URL = "https://rkapweycieakywvnhwsw.supabase.co";
   const SUPABASE_KEY = "sb_publishable_lsot_HRi43yZF9It4du-Dg_pA7hbzaT";
+  const pageParams = new URLSearchParams(location.search);
+  const previewOnly = pageParams.get("view") === "preview";
+  const requestedProjectId = pageParams.get("project_id") || "";
+  if (previewOnly) document.body.classList.add("preview-only");
   const $ = (id) => document.getElementById(id);
   const client = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
@@ -73,7 +77,10 @@
     const result = await api("/api/project-files");
     projects = Array.isArray(result.projects) ? result.projects : [];
     renderProjectList();
-    if (preferredId && projects.some(p => p.id === preferredId)) return loadProject(preferredId);
+    if (preferredId) {
+      if (projects.some(p => p.id === preferredId)) return loadProject(preferredId);
+      if (previewOnly) { clearWorkspace(); status("The requested project was not found in this account.", "error"); return; }
+    }
     if (activeProject && projects.some(p => p.id === activeProject.id)) return loadProject(activeProject.id);
     if (projects[0]) return loadProject(projects[0].id);
     clearWorkspace();
@@ -103,6 +110,12 @@
       files = Array.isArray(result.files) ? result.files.map(f => ({ path:f.path, content:f.content, mime_type:f.mime_type })) : [];
       selectedPath = files[0]?.path || "";
       $("projectTitle").textContent = activeProject.name;
+      document.title = activeProject.name + (previewOnly ? " · Preview" : " · CreatorFlow Workspace");
+      const editLink = $("editProjectBtn");
+      if (editLink) {
+        editLink.href = "/workspace.html?project_id=" + encodeURIComponent(activeProject.id);
+        if (previewOnly) editLink.classList.remove("hidden");
+      }
       $("projectName").value = activeProject.name;
       $("projectBadge").textContent = files.length + " saved files";
       $("fileCount").textContent = files.length + " files";
@@ -151,22 +164,61 @@
     $("openPreviewBtn").disabled = true;
   }
   function makePreviewDocument() {
-    const htmlFile = files.find(f => /(^|\/)index\.html$/i.test(f.path)) || files.find(f => /\.html$/i.test(f.path));
+    const htmlFile = files.find(f => f.path.toLowerCase() === "index.html") ||
+      files.find(f => /(^|\/)index\.html$/i.test(f.path)) ||
+      files.find(f => /\.html$/i.test(f.path));
     if (!htmlFile) return "";
-    let html = htmlFile.content;
-    html = html.replace(/<base\b[^>]*>/gi, "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
-    const css = files.filter(f => /\.css$/i.test(f.path)).map(f => f.content).join("\n\n");
-    const scripts = files.filter(f => /(^|\/)(app|main|script)\.js$/i.test(f.path) && !/\b(import|export)\s/m.test(f.content)).map(f => f.content).join("\n;\n");
-    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; frame-src \'none\'; object-src \'none\'; form-action \'none\'; base-uri \'none\'">';
-    const style = css ? "<style>" + css.replace(/<\/style/gi, "<\\/style") + "</style>" : "";
-    const script = scripts ? "<script>" + scripts.replace(/<\/script/gi, "<\\/script") + "</script>" : "";
-    if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, match => match + csp + style);
-    else html = csp + style + html;
-    if (script) {
-      if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, script + "</body>");
-      else html += script;
+    const byPath = new Map(files.map(file => [file.path.replace(/^\.\//, ""), file]));
+    const resolveLocal = (from, reference) => {
+      const clean = String(reference || "").split(/[?#]/, 1)[0];
+      if (!clean || /^(?:[a-z]+:|\/\/|data:|blob:|#)/i.test(clean)) return "";
+      const parts = from.split("/").slice(0, -1).concat(clean.split("/"));
+      const normalized = [];
+      for (const part of parts) {
+        if (!part || part === ".") continue;
+        if (part === "..") { if (!normalized.length) return ""; normalized.pop(); }
+        else normalized.push(part);
+      }
+      return normalized.join("/");
+    };
+    const parsed = new DOMParser().parseFromString(htmlFile.content, "text/html");
+    parsed.querySelectorAll("base, meta[http-equiv]").forEach(node => {
+      if (node.tagName === "BASE" || (node.getAttribute("http-equiv") || "").toLowerCase() === "content-security-policy") node.remove();
+    });
+    const linkedStyles = new Set();
+    parsed.querySelectorAll('link[rel~="stylesheet"][href]').forEach(link => {
+      const path = resolveLocal(htmlFile.path, link.getAttribute("href"));
+      const file = byPath.get(path);
+      if (!file) return;
+      linkedStyles.add(path);
+      const style = parsed.createElement("style");
+      style.textContent = file.content;
+      link.replaceWith(style);
+    });
+    parsed.querySelectorAll("script[src]").forEach(script => {
+      const path = resolveLocal(htmlFile.path, script.getAttribute("src"));
+      const file = byPath.get(path);
+      if (!file || script.type === "module" || /\b(import|export)\s/m.test(file.content)) return;
+      const inline = parsed.createElement("script");
+      for (const attr of [...script.attributes]) if (attr.name.toLowerCase() !== "src") inline.setAttribute(attr.name, attr.value);
+      inline.textContent = file.content;
+      script.replaceWith(inline);
+    });
+    parsed.querySelectorAll("img[src],source[src]").forEach(node => {
+      const path = resolveLocal(htmlFile.path, node.getAttribute("src"));
+      const file = byPath.get(path);
+      if (file && /\.svg$/i.test(path)) node.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(file.content));
+    });
+    for (const file of files.filter(item => /\.css$/i.test(item.path) && !linkedStyles.has(item.path))) {
+      const style = parsed.createElement("style");
+      style.textContent = file.content;
+      parsed.head.appendChild(style);
     }
-    return html;
+    const csp = parsed.createElement("meta");
+    csp.httpEquiv = "Content-Security-Policy";
+    csp.content = "default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline'; font-src data: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+    parsed.head.prepend(csp);
+    return "<!doctype html>\n" + parsed.documentElement.outerHTML;
   }
   function refreshPreview() {
     const doc = makePreviewDocument();
@@ -383,7 +435,7 @@
     if (!client) { showSignedOut(); authStatus("Sign-in service could not load. Refresh and try again."); return; }
     $("googleBtn").addEventListener("click", async () => {
       authStatus("Opening Google sign-in…");
-      const {error} = await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin + "/workspace.html"}});
+      const {error} = await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.href}});
       if (error) authStatus(error.message);
     });
     $("signOutBtn").addEventListener("click", async () => { await client.auth.signOut(); location.href="/"; });
@@ -397,7 +449,7 @@
     $("fileEditor").addEventListener("input", () => { $("saveFileBtn").textContent="Save changes"; });
     client.auth.onAuthStateChange((_event,nextSession) => {
       session = nextSession;
-      if (session?.user) { showSignedIn(session.user); loadProjects().catch(e=>status(e.message,"error")); }
+      if (session?.user) { showSignedIn(session.user); loadProjects(requestedProjectId).catch(e=>status(e.message,"error")); }
       else showSignedOut();
     });
     const {data,error} = await client.auth.getSession();
@@ -413,7 +465,6 @@
       return;
     }
     showSignedIn(user);
-    const requestedProjectId = new URLSearchParams(location.search).get("project_id") || "";
     await loadProjects(requestedProjectId);
   }
   init().catch(error=>{showSignedOut();authStatus(error.message);});

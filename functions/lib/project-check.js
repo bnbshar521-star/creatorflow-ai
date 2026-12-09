@@ -47,11 +47,11 @@ export function checkProjectFiles(rawFiles) {
   const byPath = new Map(files.map(file => [file.path, file.content]));
   const htmlFiles = files.filter(file => /\.html?$/i.test(file.path));
   const entry = byPath.has("index.html") ? "index.html" : (htmlFiles[0]?.path || "");
-  if (!entry && !byPath.has("package.json")) warnings.push("No HTML entry file or package.json was found; this project may need a custom runtime.");
+  if (!byPath.has("index.html")) errors.push("Missing root index.html entry file required for direct preview.");
   if (entry) {
     const html = byPath.get(entry) || "";
-    if (!/<html\b/i.test(html)) warnings.push(`${entry} has no <html> root element.`);
-    if (!/<body\b/i.test(html)) warnings.push(`${entry} has no <body> element.`);
+    if (!/<html\b/i.test(html)) errors.push(`${entry} has no <html> root element.`);
+    if (!/<body\b/i.test(html)) errors.push(`${entry} has no <body> element.`);
     const refs = [];
     for (const match of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/gi)) refs.push(match[1]);
     const missing = [];
@@ -60,9 +60,9 @@ export function checkProjectFiles(rawFiles) {
       const resolved = normalizeLocalPath(entry, ref);
       if (resolved && !byPath.has(resolved)) missing.push(ref);
     }
-    if (missing.length) warnings.push("Some local HTML assets are not included: " + [...new Set(missing)].slice(0, 8).join(", "));
+    if (missing.length) errors.push("Missing local HTML assets: " + [...new Set(missing)].slice(0, 8).join(", "));
     const moduleScripts = [...html.matchAll(/<script\b[^>]*type\s*=\s*["']module["'][^>]*>/gi)];
-    if (moduleScripts.length) warnings.push("ES module scripts need a bundler or local web server; the built-in static preview cannot execute their imports.");
+    if (moduleScripts.length) errors.push("ES module scripts need a build runtime; direct preview requires classic JavaScript files with local references.");
     if (/\bfetch\s*\(/.test(html)) warnings.push("The HTML contains network calls; the isolated preview blocks external connections.");
   }
   if (byPath.has("package.json")) {
