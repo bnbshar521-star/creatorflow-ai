@@ -1152,7 +1152,8 @@ export class BuilderTaskAgent extends DurableObject {
         // cannot be marked ready for downstream backup/release when paths,
         // required preview files, local references, or static security checks fail.
         const projectAudit = checkProjectFiles(task.generated?.files || []);
-        const readyForReview = review?.verdict === "pass" && projectAudit.passed;
+        const readyForReview = review?.verdict === "pass" && projectAudit.passed &&
+          review?.model_review_completed !== false && review?.manual_runtime_test_required !== true;
         await save({
           status: "completed", stage: "completed", progress: 100,
           result: {
