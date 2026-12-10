@@ -954,22 +954,45 @@ export class BuilderTaskAgent extends DurableObject {
       if (task.stage === "quality_review") {
         const kind = task.generated?.builder_agent || builderKindForTask(task.prompt, task.blueprint?.project_type);
         const namespace = kind === "app_builder" ? this.env.APP_BUILDER : this.env.WEBSITE_BUILDER;
-        const reviewCurrentFiles = async () => runBuilderTaskAgent(this.env.BUILDER_QUALITY, actorName, {
-          latestUserMessage: task.prompt,
-          recentHistory: [],
-          draftReply: JSON.stringify({
-            project_brief: task.prompt.slice(0, 2600),
-            user_design_constraints: userDesignConstraints,
-            blueprint: task.blueprint,
-            generated_files: (task.generated?.files || []).map(file => ({
-              path: file.path,
-              language: file.language || "",
-              purpose: file.purpose || "",
-              content: file.content.slice(0, Math.max(250, Math.min(2200, Math.floor(8500 / Math.max(1, task.generated.files.length)))))
-            })),
-            review_coverage_note: "Review every listed file and assess the implementation against the user's requested scope. Do not infer missing production requirements."
-          }).slice(0, 12000)
-        }, 120000);
+        const reviewCurrentFiles = async () => {
+          const deterministicAudit = checkProjectFiles(task.generated?.files || []);
+          const review = await runBuilderTaskAgent(this.env.BUILDER_QUALITY, actorName, {
+            latestUserMessage: task.prompt,
+            recentHistory: [],
+            draftReply: JSON.stringify({
+              project_brief: task.prompt.slice(0, 2600),
+              user_design_constraints: userDesignConstraints,
+              blueprint: task.blueprint,
+              deterministic_source_audit: {
+                passed: deterministicAudit.passed,
+                errors: deterministicAudit.errors,
+                security_issues: deterministicAudit.security_issues
+              },
+              generated_files: (task.generated?.files || []).map(file => ({
+                path: file.path,
+                language: file.language || "",
+                purpose: file.purpose || "",
+                content: (() => {
+                  const budget = Math.max(250, Math.min(2200, Math.floor(8500 / Math.max(1, task.generated.files.length))));
+                  const text = file.content;
+                  return text.length <= budget ? text : text.slice(0, Math.floor(budget / 2)) +
+                    "\n...[middle omitted; inspect the complete file tail below]...\n" + text.slice(-Math.ceil(budget / 2));
+                })()
+              })),
+              review_coverage_note: "Review every listed file and assess the implementation against the user's requested scope. Inspect both the beginning and ending of each file. Treat deterministic source-audit errors as blocking; do not pass truncated or syntactically incomplete files. Do not infer missing production requirements."
+            }).slice(0, 12000)
+          }, 120000);
+          if (!deterministicAudit.passed) {
+            const priorIssues = Array.isArray(review.blocking_issues) ? review.blocking_issues :
+              Array.isArray(review.issues) ? review.issues : [];
+            return {
+              ...review,
+              verdict: "needs_revision",
+              blocking_issues: [...priorIssues, ...deterministicAudit.errors, ...deterministicAudit.security_issues].slice(0, 20)
+            };
+          }
+          return review;
+        };
 
         let review;
         let repairAttempts = 0;
