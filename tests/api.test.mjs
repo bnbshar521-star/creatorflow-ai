@@ -665,7 +665,7 @@ test("Builder routes full-stack application briefs to the App Builder and valida
     assert.equal(response.status, 200);
     assert.equal(data.builder_kind, "app_builder");
     assert.equal(data.code_generation.builder_agent, "app_builder");
-    assert.equal(data.file_validation.accepted, 4);
+    assert.equal(data.file_validation.accepted, 5);
     assert.equal(data.ready_for_review, true);
     assert.ok(calls.some(call => call.name === "app_builder"));
     assert.equal(calls.some(call => call.name === "website_builder"), false);
