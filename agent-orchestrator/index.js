@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { getTextModelName, hasTextModel, runTextModel } from "../functions/lib/open-source-runtime.js";
+import { extractUserDesignConstraints } from "../functions/lib/design-constraints.js";
 const MAX_INPUT_CHARS = 28000;
 
 function parseStructuredOutput(value) {
@@ -721,6 +722,7 @@ export class BuilderTaskAgent extends DurableObject {
     const task = await this.ctx.storage.get("builder_task");
     if (!task || ["completed", "failed"].includes(task.status)) return;
     const actorName = task.userId + ":chat-" + task.taskId;
+    const userDesignConstraints = extractUserDesignConstraints(task.prompt);
     const save = async patch => {
       Object.assign(task, patch, { updatedAt: new Date().toISOString() });
       await this.ctx.storage.put("builder_task", task);
@@ -733,7 +735,8 @@ export class BuilderTaskAgent extends DurableObject {
           blueprint = await runBuilderTaskAgent(this.env.BUILDER_ARCHITECT, actorName, {
             latestUserMessage: task.prompt,
             recentHistory: task.recentHistory,
-            conversationMemory: task.projectContext
+            conversationMemory: task.projectContext,
+            draftReply: JSON.stringify({ user_design_constraints: userDesignConstraints, instruction: "Treat explicit customer design requirements as binding." })
           });
         } catch {
           const isApp = builderKindForTask(task.prompt) === "app_builder";
@@ -779,6 +782,7 @@ export class BuilderTaskAgent extends DurableObject {
           conversationMemory: task.projectContext.slice(0, 700),
           draftReply: JSON.stringify({
             approved_architecture_blueprint: task.blueprint,
+            user_design_constraints: userDesignConstraints,
             existing_project: task.projectId ? { id:task.projectId, name:task.projectName, files:existingProjectFiles } : null,
             instruction: baseInstruction + revisionInstruction + " Return a files array containing complete source files with path, language, purpose, content. Keep all paths safe and preserve project completeness."
           }).slice(0, 16000)
@@ -797,6 +801,7 @@ export class BuilderTaskAgent extends DurableObject {
               pages: (task.blueprint?.pages || []).slice(0, 3)
             },
             existing_project_files: existingProjectFiles,
+            user_design_constraints: userDesignConstraints,
             project_name: task.projectName,
             project_id: task.projectId,
             instruction: (task.projectId
@@ -867,6 +872,7 @@ export class BuilderTaskAgent extends DurableObject {
               draftReply: JSON.stringify({
                 task: "COMPLETE_MISSING_LOCAL_ASSETS",
                 original_user_request: task.prompt,
+                user_design_constraints: userDesignConstraints,
                 missing_file_paths: missingAssets,
                 current_project_files: generated.files.map(file => ({
                   path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content
@@ -942,6 +948,7 @@ export class BuilderTaskAgent extends DurableObject {
           recentHistory: [],
           draftReply: JSON.stringify({
             project_brief: task.prompt.slice(0, 2600),
+            user_design_constraints: userDesignConstraints,
             blueprint: task.blueprint,
             generated_files: (task.generated?.files || []).map(file => ({
               path: file.path,
@@ -986,6 +993,7 @@ export class BuilderTaskAgent extends DurableObject {
                 task: "QUALITY_REPAIR",
                 attempt,
                 original_user_request: task.prompt,
+                user_design_constraints: userDesignConstraints,
                 project_blueprint: task.blueprint,
                 current_complete_source_files: currentFiles.map(file => ({
                   path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content
