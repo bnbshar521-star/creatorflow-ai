@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectBuilderKind, extractUserDesignConstraints, isOpenSourceRuntimeUnavailable, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { detectBuilderKind, extractUserDesignConstraints, isOpenSourceRuntimeUnavailable, validateBuilderFiles, validateGeneratedProject } from "../functions/api/build-plan.js";
 import { isInferenceQuotaError } from "../functions/lib/inference-errors.js";
 import { checkProjectFiles } from "../functions/lib/project-check.js";
 
@@ -32,6 +32,14 @@ test("rejects incomplete generated projects before they can pass quality review"
   assert.equal(audit.passed, false);
   assert.ok(audit.errors.some(error => /closing <\/body>/i.test(error)));
   assert.ok(audit.errors.some(error => /Missing local HTML assets/.test(error)));
+});
+
+test("requires complete CSS and JavaScript assets for application builds", () => {
+  const html = "<!doctype html><html><head></head><body><main>App</main></body></html>";
+  const audit = validateGeneratedProject([{ path: "index.html", content: html }], "أنشئ منصة ويب لإدارة الطلبات", "web_application");
+  assert.equal(audit.passed, false);
+  assert.ok(audit.errors.some(error => /stylesheet/i.test(error)));
+  assert.ok(audit.errors.some(error => /JavaScript implementation/i.test(error)));
 });
 
 test("accepts valid project files and rejects unsafe or duplicate paths", () => {
