@@ -10,12 +10,12 @@ function auditBuilderDeliverable(files, prompt, builderKind) {
   const audit = checkProjectFiles(files);
   const errors = [...(audit.errors || [])];
   const list = Array.isArray(files) ? files : [];
-  const hasHtml = list.some(file => /\\.html?$/i.test(String(file?.path || "")));
-  const hasCss = list.some(file => /\\.css$/i.test(String(file?.path || "")));
-  const hasJs = list.some(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  const hasHtml = list.some(file => /\.html?$/i.test(String(file?.path || "")));
+  const hasCss = list.some(file => /\.css$/i.test(String(file?.path || "")));
+  const hasJs = list.some(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
   if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
   const interactiveRequest = builderKind === "app_builder" ||
-    /\\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\\b/i.test(String(prompt || "")) ||
+    /\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\b/i.test(String(prompt || "")) ||
     /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة|متجر/.test(String(prompt || ""));
   if (hasHtml && interactiveRequest && !hasJs) {
     errors.push("This application request requires a JavaScript implementation file.");
@@ -1020,7 +1020,7 @@ export class BuilderTaskAgent extends DurableObject {
             if (!Array.isArray(repaired.files) || !repaired.files.length) break;
             const safeRepairs = repaired.files.slice(0, 20).filter(file =>
               typeof file?.path === "string" && file.path.length <= 180 &&
-              !file.path.startsWith("/") && !file.path.includes("\\\\") &&
+              !file.path.startsWith("/") && !file.path.includes("\\") &&
               !file.path.split("/").some(part => !part || part === "." || part === "..") &&
               !file.path.split("/").some(part => { const lower = part.toLowerCase(); return lower === ".env" || lower.startsWith(".env.") || lower.startsWith("secret."); }) &&
               typeof file.content === "string" && file.content.length > 0 && file.content.length <= 30000
