@@ -2,6 +2,52 @@ import { DurableObject } from "cloudflare:workers";
 import { getTextModelName, hasTextModel, runTextModel } from "../functions/lib/open-source-runtime.js";
 import { extractUserDesignConstraints } from "../functions/lib/design-constraints.js";
 import { checkProjectFiles } from "../functions/lib/project-check.js";
+
+function isInferenceQuotaError(error) {
+  const message = String(error?.message || error || "");
+  return /(?:4006|daily\\s+free\\s+allocation|free\\s+allocation|quota\\s+exceeded|usage\\s+limit|rate.?limit)/i.test(message);
+}
+
+// Quota-safe fallback: this is deliberately a deterministic structural gate,
+// not a claim that an AI reviewer or browser runtime executed the project.
+function deterministicQualityFallback(files, prompt, audit) {
+  const list = Array.isArray(files) ? files : [];
+  const html = list.find(file => String(file?.path || "").toLowerCase() === "index.html");
+  const css = list.filter(file => /\\.css$/i.test(String(file?.path || "")));
+  const js = list.filter(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  const source = list.map(file => String(file?.content || "")).join("\\n");
+  const issues = [...(audit?.errors || []), ...(audit?.security_issues || [])];
+  if (!html || !/<body\\b/i.test(html.content || "") || !/<\\/html\\s*>/i.test(html.content || "")) {
+    issues.push("A complete root index.html document is required.");
+  }
+  if (!css.length) issues.push("No stylesheet was generated; visual completeness cannot be checked.");
+  const asksForInteraction = /\\b(cart|basket|search|filter|form|button|interactive|سلة|بحث|تصفية|نموذج|زر|تفاعلي)\\b/i.test(String(prompt || ""));
+  if (asksForInteraction && !js.length) issues.push("The request includes interactive behavior but no JavaScript file was generated.");
+  if (/placeholder|lorem ipsum|coming soon|todo:\\s*implement|implementation pending/i.test(source)) {
+    issues.push("Placeholder or unfinished implementation text was detected.");
+  }
+  return {
+    verdict: issues.length ? "needs_revision" : "pass",
+    score: issues.length ? 55 : 80,
+    strengths: issues.length ? [] : [
+      "All generated files passed deterministic path, reference, syntax-structure, and static security checks.",
+      "A root HTML entry, stylesheet, and required interaction source files are present."
+    ],
+    issues: [],
+    blocking_issues: issues.slice(0, 20),
+    required_fixes: issues.slice(0, 20),
+    review_mode: "deterministic_quota_fallback",
+    model_review_completed: false,
+    manual_runtime_test_required: true,
+    limitations: [
+      "The AI quality reviewer was unavailable because the inference provider quota was exhausted.",
+      "This fallback checks source structure and project completeness only; it does not execute the app or prove every requested feature works."
+    ],
+    delivery_note: issues.length
+      ? "Project requires fixes before release."
+      : "Structural checks passed. Runtime and feature behavior still require testing."
+  };
+}
 const MAX_INPUT_CHARS = 28000;
 
 function parseStructuredOutput(value) {
@@ -996,16 +1042,24 @@ export class BuilderTaskAgent extends DurableObject {
 
         let review;
         let repairAttempts = 0;
+        let quotaFallbackUsed = false;
         try {
           review = await reviewCurrentFiles();
         } catch (error) {
-          review = { verdict: "unavailable", blocking_issues: [String(error.message || "Quality review did not complete.").slice(0, 200)] };
+          if (isInferenceQuotaError(error)) {
+            quotaFallbackUsed = true;
+            const audit = checkProjectFiles(task.generated?.files || []);
+            review = deterministicQualityFallback(task.generated?.files || [], task.prompt, audit);
+          } else {
+            review = { verdict: "unavailable", blocking_issues: [String(error.message || "Quality review did not complete.").slice(0, 200)] };
+          }
         }
 
-        // Give the specialist up to two evidence-driven repair attempts.
+        // Give the specialist up to two evidence-driven repair attempts only
+        // while inference is available. Never burn more quota after a quota error.
         // Keep the original brief and current complete files in the repair input;
         // never turn a failed review into an automatic pass.
-        for (let attempt = 1; attempt <= 2 && review?.verdict !== "pass"; attempt += 1) {
+        for (let attempt = 1; attempt <= 2 && review?.verdict !== "pass" && !quotaFallbackUsed; attempt += 1) {
           repairAttempts = attempt;
           if (!namespace || !Array.isArray(task.generated?.files) || !task.generated.files.length) break;
           const currentFiles = task.generated.files;
@@ -1073,11 +1127,17 @@ export class BuilderTaskAgent extends DurableObject {
             await save({ generated: task.generated, status: "running", progress: 82 + attempt * 5 });
             review = await reviewCurrentFiles();
           } catch (error) {
-            review = {
-              ...(review && typeof review === "object" ? review : {}),
-              repair_attempts: attempt,
-              repair_error: String(error?.message || "Quality repair failed.").slice(0, 180)
-            };
+            if (isInferenceQuotaError(error)) {
+              quotaFallbackUsed = true;
+              const audit = checkProjectFiles(task.generated?.files || []);
+              review = deterministicQualityFallback(task.generated?.files || [], task.prompt, audit);
+            } else {
+              review = {
+                ...(review && typeof review === "object" ? review : {}),
+                repair_attempts: attempt,
+                repair_error: String(error?.message || "Quality repair failed.").slice(0, 180)
+              };
+            }
             break;
           }
         }
