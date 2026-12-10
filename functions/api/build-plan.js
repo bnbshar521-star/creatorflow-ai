@@ -282,7 +282,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
-  const fileValidation = validateBuilderFiles(rawFiles);
+  let fileValidation = validateBuilderFiles(rawFiles);
   let boundedFiles = fileValidation.files;
 
   // Run deterministic source-integrity checks before asking the AI reviewer.
@@ -291,7 +291,7 @@ export async function onRequestPost({ request, env }) {
   const builderKind = detectBuilderKind(prompt, blueprint.project_type);
   const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
   let structuralValidation = validateGeneratedProject(boundedFiles, prompt, blueprint.project_type);
-  for (let attempt = 1; attempt <= 2 && !structuralValidation.passed && boundedFiles.length; attempt += 1) {
+  for (let attempt = 1; attempt <= 3 && !structuralValidation.passed && boundedFiles.length; attempt += 1) {
     try {
       const repair = await callAgent(builderNamespace, actorName, {
         latestUserMessage: prompt,
@@ -330,9 +330,13 @@ export async function onRequestPost({ request, env }) {
         }
       }
       const nextValidation = validateBuilderFiles([...merged.values()]);
+      fileValidation = nextValidation;
       boundedFiles = nextValidation.files;
+      // Re-run the full builder contract after every repair, not only the
+      // generic link checker. App requests must still contain CSS and JS even
+      // when the returned HTML forgot to reference those files.
       structuralValidation = nextValidation.rejected === 0
-        ? checkProjectFiles(boundedFiles)
+        ? validateGeneratedProject(boundedFiles, prompt, blueprint.project_type)
         : { passed: false, errors: ["The repair returned unsafe, duplicate, oversized, or excessive files."], warnings: [], security_issues: [], file_count: boundedFiles.length, total_characters: nextValidation.totalCharacters };
     } catch (repairError) {
       codeError = [codeError, "Structural repair " + attempt + " failed: " + String(repairError?.message || "unknown error")].filter(Boolean).join(" | ").slice(0, 500);
