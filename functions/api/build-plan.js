@@ -24,6 +24,25 @@ export async function onRequestOptions({ request }) {
   return new Response(null, { status: 204, headers: corsHeaders(request.headers.get("Origin") || "") });
 }
 
+export function extractUserDesignConstraints(prompt) {
+  const text = String(prompt || "").slice(0, 12000);
+  const colors = ["red","blue","green","black","white","purple","pink","orange","yellow","gray","grey","brown","أحمر","حمراء","احمر","أزرق","زرقاء","ازرق","أخضر","خضراء","اخضر","أسود","سوداء","اسود","أبيض","بيضاء","ابيض","بنفسجي","بنفسجية","وردي","وردية","برتقالي","برتقالية","أصفر","صفراء","رمادي","رمادية","بني","بنية"];
+  const foundColors = [...new Set(colors.filter((color) =>
+    new RegExp("(^|[^\\\\p{L}\\\\p{N}])" + color + "([^\\\\p{L}\\\\p{N}]|$)", "iu").test(text)
+  ))];
+  const direction = /\\b(rtl|right.to.left)\\b|من اليمين إلى اليسار|يمين إلى يسار/i.test(text) ? "rtl"
+    : /\\b(ltr|left.to.right)\\b|من اليسار إلى اليمين/i.test(text) ? "ltr" : null;
+  const languageMatches = [...text.matchAll(/(?:باللغة|بلغة|language\\s*[:=])\\s*([\\p{L}][\\p{L}\\s-]{1,30})/giu)]
+    .map((match) => match[1].trim()).slice(0, 3);
+  return {
+    explicit_colors: foundColors,
+    explicit_direction: direction,
+    explicit_language_phrases: languageMatches,
+    original_user_brief: text,
+    precedence_rule: "The user's explicit requirements are binding. Do not replace, reinterpret, omit, or contradict requested colors, language, direction, layout, sections, or behavior. Make creative choices only where the user left freedom. If requirements conflict, ask a concise clarification instead of guessing."
+  };
+}
+
 export function detectBuilderKind(prompt, projectType = "") {
   const request = String(prompt || "");
   const project = String(projectType || "");
@@ -120,7 +139,8 @@ export async function onRequestPost({ request, env }) {
   const conversationId = typeof body?.conversationId === "string" && /^[A-Za-z0-9._:-]{1,100}$/.test(body.conversationId)
     ? body.conversationId : "builder";
   const actorName = `${user.id}:${conversationId}`;
-  const basePayload = { latestUserMessage: prompt, recentHistory, conversationMemory: projectContext.slice(0, 1500) };
+  const userDesignConstraints = extractUserDesignConstraints(prompt);
+  const basePayload = { latestUserMessage: prompt, recentHistory, conversationMemory: projectContext.slice(0, 1500), draftReply: JSON.stringify({ user_design_constraints: userDesignConstraints }) };
 
   let architecture;
   let architectureError = null;
@@ -136,7 +156,7 @@ export async function onRequestPost({ request, env }) {
         latestUserMessage: prompt.slice(0, 5000),
         recentHistory: [],
         conversationMemory: "",
-        draftReply: "Create a concise technical blueprint for this request. Return the exact required JSON schema. Keep arrays short and use the existing Cloudflare Pages + Pages Functions + Supabase stack unless the user explicitly requests another stack."
+        draftReply: JSON.stringify({ user_design_constraints: userDesignConstraints, instruction: "Create a concise technical blueprint. Treat every explicit user requirement as binding; preserve requested colors, language, direction, layout, sections, and behavior exactly. Ask if requirements conflict. Return the exact required JSON schema and use the existing stack unless the user explicitly requests another." })
       });
       architectureError = null;
     } catch (retryError) {
@@ -189,7 +209,7 @@ export async function onRequestPost({ request, env }) {
     callAgent(env.BUILDER_QUALITY, actorName, {
       latestUserMessage: prompt,
       recentHistory: recentHistory.slice(-3),
-      draftReply: JSON.stringify(blueprint).slice(0, 7000)
+      draftReply: JSON.stringify({ blueprint, user_design_constraints: userDesignConstraints }).slice(0, 7000)
     }),
     (() => {
       const builderKind = detectBuilderKind(prompt, blueprint.project_type);
@@ -201,6 +221,7 @@ export async function onRequestPost({ request, env }) {
         conversationMemory: projectContext.slice(0, 700),
         draftReply: JSON.stringify({
           approved_architecture_blueprint: blueprint,
+          user_design_constraints: userDesignConstraints,
           instruction: builderKind === "app_builder"
             ? "Implement the application in this approved blueprint. The latest user request and conversation context are the source of truth: preserve every explicit customer requirement exactly, including colors, language, branding, page order, layout, workflows, features, exclusions, and requested technology. Treat them as hard acceptance criteria; never silently substitute your own preference. Use creative judgment only for unspecified details, and return needs_input if requirements conflict. This project runs on CreatorFlow's Cloudflare Pages + Pages Functions + Supabase stack; use that stack by default and do not introduce paid services or closed-source inference APIs. For an online store, implement only the workflows requested and include secure server-side validation for real orders/payments. Include complete coherent files, authorization, validation, and meaningful tests. Never output disconnected snippets or pretend a placeholder is functional. Do not claim execution or deployment."
             : "Implement the responsive website in this approved blueprint as complete semantic HTML, CSS and accessible interactions compatible with the existing Cloudflare Pages deployment. Preserve every explicit customer requirement exactly, especially colors, language, branding, layout, sections, and features. Never substitute a different design preference. Use creative judgment only for unspecified details; ask for clarification if instructions conflict. Do not invent backend behavior or claim execution or deployment."
@@ -235,7 +256,8 @@ export async function onRequestPost({ request, env }) {
             pages: (blueprint.pages || []).slice(0, 5),
             security_requirements: (blueprint.security_requirements || []).slice(0, 5)
           },
-          instruction: "RETRY: The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. Preserve every explicit user requirement, especially exact colors, language, branding, layout, and requested features; do not substitute a different design. Use creative judgment only for unspecified details. Do not return a plan instead of files. Do not claim code was executed or deployed."
+          user_design_constraints: userDesignConstraints,
+          instruction: "RETRY: preserve every explicit user requirement, especially exact colors, language, direction, layout, requested sections, and behavior. Do not silently change them.  The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. Preserve every explicit user requirement, especially exact colors, language, branding, layout, and requested features; do not substitute a different design. Use creative judgment only for unspecified details. Do not return a plan instead of files. Do not claim code was executed or deployed."
         }).slice(0, 5000)
       }, 120000);
       if (Array.isArray(retry.result?.files) && retry.result.files.length) {
@@ -260,6 +282,7 @@ export async function onRequestPost({ request, env }) {
         recentHistory: recentHistory.slice(-3),
         draftReply: JSON.stringify({
           approved_blueprint: blueprint,
+          user_design_constraints: userDesignConstraints,
           generated_files: boundedFiles.map((file) => ({
             path: file.path,
             language: file.language || "",
