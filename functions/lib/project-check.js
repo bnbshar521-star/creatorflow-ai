@@ -103,6 +103,49 @@ function sourceStructureIssues(path, content) {
   return issues.map(issue => path + " " + issue + ".");
 }
 
+
+function htmlStructureIssues(path, html) {
+  const issues = [];
+  // Ignore comments and raw-text contents so markup-like text in scripts/styles
+  // is not mistaken for real document elements.
+  const source = String(html || "")
+    .replace(/<!--[\\s\\S]*?-->/g, " ")
+    .replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, " ");
+  if (/<[^>]*$/.test(source.trim())) {
+    issues.push(path + " ends with an incomplete HTML tag.");
+  }
+
+  const paired = new Set([
+    "html", "head", "body", "main", "header", "nav", "section", "article",
+    "aside", "footer", "div", "form", "fieldset", "table", "caption",
+    "thead", "tbody", "tfoot", "tr", "ul", "ol", "select", "details",
+    "dialog", "template"
+  ]);
+  const stack = [];
+  for (const match of source.matchAll(/<\\/?([a-z][a-z0-9:-]*)\\b[^>]*>/gi)) {
+    const token = match[0];
+    const tag = match[1].toLowerCase();
+    if (!paired.has(tag)) continue;
+    if (/^<\\//.test(token)) {
+      const index = stack.lastIndexOf(tag);
+      if (index < 0) {
+        issues.push(path + " contains an unmatched closing </" + tag + "> tag.");
+      } else {
+        if (index !== stack.length - 1) {
+          issues.push(path + " closes </" + tag + "> before closing <" + stack[stack.length - 1] + ">.");
+        }
+        stack.splice(index, 1);
+      }
+    } else if (!/\\/\\s*>$/.test(token)) {
+      stack.push(tag);
+    }
+  }
+  if (stack.length) {
+    issues.push(path + " contains unclosed HTML container tags: " + stack.slice(-6).map(tag => "<" + tag + ">").join(", ") + ".");
+  }
+  return issues;
+}
+
 function htmlReferences(html) {
   const refs = [];
   const attributes = /\b(src|href|poster|action|formaction|xlink:href)\s*=\s*(["'])(.*?)\2/gi;
@@ -148,6 +191,7 @@ export function checkProjectFiles(rawFiles) {
   for (const htmlFile of htmlFiles) {
     const htmlPath = htmlFile.path;
     const html = htmlFile.content;
+    errors.push(...htmlStructureIssues(htmlPath, html));
     if (htmlPath === entry && !/<html\b/i.test(html)) errors.push(htmlPath + " has no <html> root element.");
     if (htmlPath === entry && !/<body\b/i.test(html)) errors.push(htmlPath + " has no <body> element.");
     if (htmlPath === entry && !/<\/body\s*>/i.test(html)) errors.push(htmlPath + " has no closing </body> tag.");
