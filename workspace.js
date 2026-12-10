@@ -378,8 +378,6 @@
       refreshPreview();
       let auditNote = "";
       const orchestratorAudit = generated.project_audit;
-      const releaseReady = generated.ready_for_review === true &&
-        reviewVerdict === "pass" && preflightAudit?.passed === true;
       if (orchestratorAudit) {
         auditNote = orchestratorAudit.passed
           ? " Builder security and file audit passed."
