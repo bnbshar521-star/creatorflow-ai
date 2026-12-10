@@ -1460,16 +1460,24 @@
     if (explicitBuildRequest && (buildKind === "website_builder" || buildKind === "app_builder")) {
       if (onChunk) onChunk(settings.lang === "ar" ? "بدأت مرحلة التخطيط والبناء ومراجعة الملفات..." : "Starting architecture, code generation, and quality review…");
       const projectBrief = latestUserText.slice(0, 12000);
-      const buildResponse = await fetch("/api/build-task", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
-        body: JSON.stringify({
-          prompt: projectBrief,
-          projectContext: projects.find((item) => item.id === getActive()?.projectId)?.brief || "",
-          recentHistory: history.slice(-6).map((item) => ({ role: item.role, content: String(item.content || "").slice(0, 900) }))
-        }),
-        signal: abortController.signal
-      });
+      let buildResponse;
+      try {
+        buildResponse = await fetch("/api/build-task", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionData.session.access_token },
+          body: JSON.stringify({
+            prompt: projectBrief,
+            projectContext: projects.find((item) => item.id === getActive()?.projectId)?.brief || "",
+            recentHistory: history.slice(-6).map((item) => ({ role: item.role, content: String(item.content || "").slice(0, 900) }))
+          }),
+          signal: abortController.signal
+        });
+      } catch (error) {
+        if (abortController.signal.aborted) throw error;
+        throw new Error(settings.lang === "ar"
+          ? "انقطع الاتصال بخدمة بدء البناء. تحقق من اتصال الإنترنت ثم أعد المحاولة. لم يتم تأكيد بدء المهمة."
+          : "The connection to the Builder start service failed. Check your internet connection and retry. The task was not confirmed as started.");
+      }
       const started = await buildResponse.json().catch(() => ({}));
       if (!buildResponse.ok || !started.task_id) throw new Error(started.error || (settings.lang === "ar" ? "تعذر بدء مهمة البناء." : "The Builder could not start."));
       let buildData = null;
@@ -1479,11 +1487,28 @@
         : { queued: "Builder task queued...", architecture: "Preparing the technical blueprint...", generation: "Generating project files...", quality_review: "Reviewing source files and quality...", completed: "Build complete. Saving project files..." };
       const deadline = Date.now() + 30 * 60 * 1000;
       while (Date.now() < deadline) {
-        const statusResponse = await fetch("/api/build-task?task_id=" + encodeURIComponent(started.task_id), {
-          method: "GET",
-          headers: { "Authorization": "Bearer " + sessionData.session.access_token },
-          signal: abortController.signal
-        });
+        let statusResponse = null;
+        let statusNetworkError = null;
+        for (let attempt = 0; attempt < 3 && !statusResponse; attempt += 1) {
+          try {
+            statusResponse = await fetch("/api/build-task?task_id=" + encodeURIComponent(started.task_id), {
+              method: "GET",
+              headers: { "Authorization": "Bearer " + sessionData.session.access_token },
+              signal: abortController.signal,
+              cache: "no-store"
+            });
+            statusNetworkError = null;
+          } catch (error) {
+            statusNetworkError = error;
+            if (abortController.signal.aborted) throw error;
+            if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 900 * (attempt + 1)));
+          }
+        }
+        if (!statusResponse) {
+          throw new Error(settings.lang === "ar"
+            ? "انقطع الاتصال أثناء متابعة مهمة البناء بعد 3 محاولات. قد تكون المهمة ما زالت تعمل؛ أعد فتح المشروع قبل بدء مهمة جديدة."
+            : "The connection dropped while checking Builder progress after 3 attempts. The task may still be running; reopen the project before starting another task.");
+        }
         const statusData = await statusResponse.json().catch(() => ({}));
         if (!statusResponse.ok) throw new Error(statusData.error || (settings.lang === "ar" ? "تعذر متابعة مهمة البناء." : "Could not read Builder task status."));
         if (statusData.stage !== lastStage) {
