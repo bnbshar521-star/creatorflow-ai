@@ -346,7 +346,29 @@
       if (!generatedFiles.length) {
         throw new Error(generated.quality_review?.issues?.join(" ") || "The Builder finished without returning source files.");
       }
-      status("Saving " + generatedFiles.length + " files to your private workspace…");
+      // Run the deterministic file audit BEFORE persistence. Broken drafts must
+      // never appear as saved projects or receive a misleading preview link.
+      status("Checking every generated file before saving…");
+      const preflightAudit = await api("/api/project-check", {
+        method:"POST", body:JSON.stringify({files:generatedFiles})
+      });
+      const reviewVerdict = String(generated.quality_review?.verdict || "unavailable").toLowerCase();
+      const releaseReady = generated.ready_for_review === true &&
+        reviewVerdict === "pass" && preflightAudit?.passed === true;
+      if (!releaseReady) {
+        const findings = [
+          ...(generated.structural_validation?.errors || []),
+          ...(generated.structural_validation?.security_issues || []),
+          ...(preflightAudit?.errors || []),
+          ...(preflightAudit?.security_issues || []),
+          ...(generated.quality_review?.blocking_issues || generated.quality_review?.issues || [])
+        ];
+        const uniqueFindings = [...new Set(findings.map(item => String(item)))].slice(0, 6);
+        throw new Error("Project was NOT saved because it failed the quality gate. " +
+          (uniqueFindings.join(" ") || "The independent quality review did not approve the generated files.") +
+          " Please retry generation; incomplete files are not accepted.");
+      }
+      status("All quality checks passed. Saving " + generatedFiles.length + " files…");
       const saved = await api("/api/project-files", { method:"POST", body:JSON.stringify({
         ...(activeProject?.id ? {project_id:activeProject.id} : {name,brief:prompt}),
         name, brief:prompt, files:generatedFiles
@@ -356,9 +378,8 @@
       refreshPreview();
       let auditNote = "";
       const orchestratorAudit = generated.project_audit;
-      const reviewVerdict = String(generated.quality_review?.verdict || "unavailable").toLowerCase();
       const releaseReady = generated.ready_for_review === true &&
-        reviewVerdict === "pass" && orchestratorAudit?.passed === true;
+        reviewVerdict === "pass" && preflightAudit?.passed === true;
       if (orchestratorAudit) {
         auditNote = orchestratorAudit.passed
           ? " Builder security and file audit passed."
@@ -374,16 +395,8 @@
         const reviewIssues = generated.quality_review?.blocking_issues || generated.quality_review?.issues || [];
         if (reviewIssues.length) auditNote += " Review findings: " + reviewIssues.slice(0,3).join(" ");
       }
-      try {
-        const audit = await api("/api/project-check", {method:"POST",body:JSON.stringify({files:generatedFiles})});
-        auditNote += audit.passed
-          ? " Additional workspace static checks passed (" + audit.file_count + " files)."
-          : " Additional workspace checks found issues: " + (audit.errors || []).slice(0,3).join(" ");
-        if (audit.security_issues?.length) auditNote += " Security findings: " + audit.security_issues.slice(0,3).join(" ");
-        if (audit.warnings?.length) auditNote += " Warnings: " + audit.warnings.slice(0,3).join(" ");
-      } catch (auditError) {
-        auditNote += " Additional static checks could not complete: " + auditError.message;
-      }
+      auditNote += " Pre-save static checks passed (" + (preflightAudit.file_count || generatedFiles.length) + " files).";
+      if (preflightAudit.warnings?.length) auditNote += " Warnings: " + preflightAudit.warnings.slice(0,3).join(" ");
       let repositoryNote = "";
       if (releaseReady) {
         try {
