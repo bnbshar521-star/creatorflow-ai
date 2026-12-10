@@ -47,12 +47,12 @@ export function validateGeneratedProject(rawFiles, prompt = "", projectType = ""
   const audit = checkProjectFiles(rawFiles);
   const errors = [...(audit.errors || [])];
   const files = Array.isArray(rawFiles) ? rawFiles : [];
-  const hasHtml = files.some(file => /\\.html?$/i.test(String(file?.path || "")));
-  const hasCss = files.some(file => /\\.css$/i.test(String(file?.path || "")));
-  const hasJs = files.some(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  const hasHtml = files.some(file => /\.html?$/i.test(String(file?.path || "")));
+  const hasCss = files.some(file => /\.css$/i.test(String(file?.path || "")));
+  const hasJs = files.some(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
   if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
   const needsInteractionCode = detectBuilderKind(prompt, projectType) === "app_builder" ||
-    /\\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\\b/i.test(String(prompt || "")) ||
+    /\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\b/i.test(String(prompt || "")) ||
     /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة/.test(String(prompt || ""));
   if (hasHtml && needsInteractionCode && !hasJs) {
     errors.push("This application request requires a JavaScript implementation file.");
