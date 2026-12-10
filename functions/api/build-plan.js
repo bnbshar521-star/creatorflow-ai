@@ -1,4 +1,5 @@
 import { extractUserDesignConstraints } from "../lib/design-constraints.js";
+import { checkProjectFiles } from "../lib/project-check.js";
 export { extractUserDesignConstraints };
 
 // Authenticated Builder endpoint: architecture, quality review, and real source-code generation.
@@ -265,7 +266,61 @@ export async function onRequestPost({ request, env }) {
 
   const rawFiles = Array.isArray(codeGeneration?.files) ? codeGeneration.files : [];
   const fileValidation = validateBuilderFiles(rawFiles);
-  const boundedFiles = fileValidation.files;
+  let boundedFiles = fileValidation.files;
+
+  // Run deterministic source-integrity checks before asking the AI reviewer.
+  // Missing assets and truncated entry files are repaired at the source stage,
+  // rather than being saved as a broken project for the client to discover.
+  const builderKind = detectBuilderKind(prompt, blueprint.project_type);
+  const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
+  let structuralValidation = checkProjectFiles(boundedFiles);
+  for (let attempt = 1; attempt <= 2 && !structuralValidation.passed && boundedFiles.length; attempt += 1) {
+    try {
+      const repair = await callAgent(builderNamespace, actorName, {
+        latestUserMessage: prompt,
+        recentHistory: [],
+        conversationMemory: "",
+        reviewFindings: JSON.stringify({
+          attempt,
+          blocking_errors: structuralValidation.errors,
+          security_issues: structuralValidation.security_issues,
+          warnings: structuralValidation.warnings
+        }).slice(0, 3500),
+        draftReply: JSON.stringify({
+          task: "REPAIR_PROJECT_FILE_INTEGRITY",
+          original_user_request: prompt,
+          approved_blueprint: blueprint,
+          user_design_constraints: userDesignConstraints,
+          current_files: boundedFiles.map(file => ({ path: file.path, content: file.content })),
+          required_repairs: structuralValidation.errors,
+          instructions: [
+            "Repair every listed structural error in the actual source files.",
+            "Return complete file contents, never truncated snippets.",
+            "Preserve the requested design, language, features, and all working content.",
+            "Add every missing local asset using the exact referenced path.",
+            "Ensure root index.html is a complete document with closing body and html tags.",
+            "For interactive projects include the referenced JavaScript and implement requested interactions.",
+            "Return only valid JSON with a non-empty files array of path, language, purpose, content.",
+            "Do not claim tests, execution, saving, or deployment occurred."
+          ]
+        }).slice(0, 22000)
+      }, 120000);
+      if (!Array.isArray(repair.result?.files) || !repair.result.files.length) continue;
+      const merged = new Map(boundedFiles.map(file => [file.path, file]));
+      for (const file of repair.result.files) {
+        if (typeof file?.path === "string" && typeof file?.content === "string") {
+          merged.set(file.path, file);
+        }
+      }
+      const nextValidation = validateBuilderFiles([...merged.values()]);
+      boundedFiles = nextValidation.files;
+      structuralValidation = nextValidation.rejected === 0
+        ? checkProjectFiles(boundedFiles)
+        : { passed: false, errors: ["The repair returned unsafe, duplicate, oversized, or excessive files."], warnings: [], security_issues: [], file_count: boundedFiles.length, total_characters: nextValidation.totalCharacters };
+    } catch (repairError) {
+      codeError = [codeError, "Structural repair " + attempt + " failed: " + String(repairError?.message || "unknown error")].filter(Boolean).join(" | ").slice(0, 500);
+    }
+  }
 
   // Review the actual generated source files, not just the architecture blueprint.
   const implementationReviewOutcome = boundedFiles.length
@@ -286,10 +341,19 @@ export async function onRequestPost({ request, env }) {
         }).slice(0, 9000)
       }, 60000)])
     : [{ status: "rejected", reason: new Error("No valid source files were generated.") }];
-  const qualityReview = implementationReviewOutcome[0]?.status === "fulfilled"
+  let qualityReview = implementationReviewOutcome[0]?.status === "fulfilled"
     ? implementationReviewOutcome[0].value.result
     : { ...blueprintReview, verdict: "unavailable", issues: ["Generated source files could not be independently reviewed."] };
-  const ready = qualityReview?.verdict === "pass" && !!codeGeneration &&
+  if (!structuralValidation.passed) {
+    qualityReview = {
+      ...(qualityReview || {}),
+      verdict: "needs_revision",
+      blocking_issues: [...(qualityReview?.blocking_issues || []), ...structuralValidation.errors, ...structuralValidation.security_issues].slice(0, 20),
+      recommended_fixes: [...(qualityReview?.recommended_fixes || []), "Repair the project files until deterministic structural validation passes."].slice(0, 20),
+      approval_note: "The project was not approved because source-file integrity checks still fail."
+    };
+  }
+  const ready = structuralValidation.passed && qualityReview?.verdict === "pass" && !!codeGeneration &&
     codeGeneration.status !== "blocked" && boundedFiles.length > 0 && fileValidation.rejected === 0;
 
   // The authenticated chat/workspace client owns persistence after it has
@@ -318,6 +382,7 @@ export async function onRequestPost({ request, env }) {
     code_generation_error: codeError,
     ready_for_review: ready,
     file_validation: { accepted: boundedFiles.length, rejected: fileValidation.rejected, total_characters: fileValidation.totalCharacters },
+    structural_validation: structuralValidation,
     execution,
     files_saved: false,
     tests_executed: false,
