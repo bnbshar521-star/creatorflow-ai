@@ -12,11 +12,11 @@ const origin = "https://creatorflow-ai-at6.pages.dev";
 
 test("project audit rejects an HTML file truncated in the middle of a tag", () => {
   const result = checkProjectFiles([
-    { path: "index.html", content: "<!doctype html><html><head></head><body><main><footer class=\\\"site-footer\\\"" },
+    { path: "index.html", content: '<!doctype html><html><head></head><body><main><footer class="site-footer"' },
     { path: "style.css", content: "body { margin: 0; }" }
   ]);
   assert.equal(result.passed, false);
-  assert.match(result.errors.join(" "), /incomplete HTML tag|unclosed HTML container tags/);
+  assert.ok(result.errors.join(" ").includes("incomplete HTML tag") || result.errors.join(" ").includes("unclosed HTML container tags"));
 });
 
 test("project audit rejects unclosed semantic and layout containers", () => {
@@ -25,7 +25,7 @@ test("project audit rejects unclosed semantic and layout containers", () => {
     { path: "style.css", content: "body { margin: 0; }" }
   ]);
   assert.equal(result.passed, false);
-  assert.match(result.errors.join(" "), /closes <\\/main> before closing <section>/);
+  assert.ok(result.errors.join(" ").includes("closes </main> before closing <section>"));
 });
 
 test("project audit accepts balanced HTML containers", () => {
@@ -35,7 +35,6 @@ test("project audit accepts balanced HTML containers", () => {
   ]);
   assert.equal(result.passed, true);
 });
-
 
 function request(path, { method = "POST", headers = {}, body } = {}) {
   return new Request(`https://creatorflow-ai-at6.pages.dev${path}`, {
