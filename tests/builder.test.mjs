@@ -42,6 +42,27 @@ test("requires complete CSS and JavaScript assets for application builds", () =>
   assert.ok(audit.errors.some(error => /JavaScript implementation/i.test(error)));
 });
 
+test("rejects a single-file application shell even when HTML is structurally valid", () => {
+  const html = "<!doctype html><html><head><title>Store</title></head><body><main>متجري</main></body></html>";
+  const audit = validateGeneratedProject([{ path: "index.html", content: html }], "أنشئ منصة تجارة إلكترونية فيها المنتجات والبحث والتصفية وسلة المشتريات وإتمام الطلب ولوحة التحكم وإدارة المنتجات", "web_application");
+  assert.equal(audit.passed, false);
+  assert.ok(audit.errors.some(error => /separate complete HTML, CSS, and JavaScript/i.test(error)));
+  assert.ok(audit.errors.some(error => /JavaScript implementation/i.test(error)));
+});
+
+test("rejects application files that omit requested commerce workflows", () => {
+  const files = [
+    { path: "index.html", content: "<!doctype html><html><head><link rel=\\"stylesheet\\" href=\\"style.css\\"></head><body><main>" + "Store interface ".repeat(30) + "</main><script src=\\"app.js\\"></script></body></html>" },
+    { path: "style.css", content: "body{font-family:Arial} " + "main{display:grid;gap:1rem} ".repeat(8) },
+    { path: "app.js", content: "const products=[]; function renderProducts(){ return products; } " + "/* implementation */ ".repeat(20) }
+  ];
+  const audit = validateGeneratedProject(files, "أنشئ منصة تجارة إلكترونية فيها المنتجات والبحث والتصفية وسلة المشتريات وإتمام الطلب ولوحة التحكم وإدارة المنتجات", "web_application");
+  assert.equal(audit.passed, false);
+  assert.ok(audit.errors.some(error => /shopping cart workflow/i.test(error)));
+  assert.ok(audit.errors.some(error => /checkout workflow/i.test(error)));
+  assert.ok(audit.errors.some(error => /admin dashboard workflow/i.test(error)));
+});
+
 test("accepts valid project files and rejects unsafe or duplicate paths", () => {
   const result = validateBuilderFiles([
     { path: "index.html", content: "<main>Hello</main>" },
