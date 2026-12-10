@@ -85,6 +85,21 @@ test("health identifies missing secrets without returning values", async () => {
   assert.ok(body.missing.includes("cloudflare_pages_token_secret"));
 });
 
+test("strict OSS health does not treat managed Workers AI as a fallback", async () => {
+  const env = {
+    ...configuredEnv(2),
+    OSS_ONLY: "true",
+    OLLAMA_BASE_URL: "",
+    AI: { run: async () => ({ response: "managed model" }) }
+  };
+  const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
+  const response = await onRequestGet({ request, env });
+  const body = await response.json();
+  assert.equal(body.checks.ai, false);
+  assert.equal(body.status, "needs_configuration");
+  assert.ok(body.missing.includes("ai"));
+});
+
 test("health rejects untrusted origins", async () => {
   const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health", {
     headers: { Origin: "https://attacker.example" }
