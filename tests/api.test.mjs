@@ -3,11 +3,38 @@ import test from "node:test";
 
 import { onRequestPost as chatPost, onRequestOptions as chatOptions, detectAgent } from "../functions/api/chat.js";
 import { onRequestPost as builderPost, onRequestOptions as builderOptions, detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { checkProjectFiles } from "../functions/lib/project-check.js";
 import { onRequestPost as researchPost, onRequestOptions as researchOptions } from "../functions/api/research.js";
 import { onRequestPost as speechPost, onRequestOptions as speechOptions } from "../functions/api/speech.js";
 import { onRequestGet as workspaceGet, onRequestPost as workspacePost, onRequestPatch as workspacePatch, onRequestOptions as workspaceOptions, safePath, validateWorkspaceFiles } from "../functions/api/project-files.js";
 
 const origin = "https://creatorflow-ai-at6.pages.dev";
+
+test("project audit rejects an HTML file truncated in the middle of a tag", () => {
+  const result = checkProjectFiles([
+    { path: "index.html", content: '<!doctype html><html><head></head><body><main><footer class="site-footer"' },
+    { path: "style.css", content: "body { margin: 0; }" }
+  ]);
+  assert.equal(result.passed, false);
+  assert.ok(result.errors.join(" ").includes("incomplete HTML tag") || result.errors.join(" ").includes("unclosed HTML container tags"));
+});
+
+test("project audit rejects unclosed semantic and layout containers", () => {
+  const result = checkProjectFiles([
+    { path: "index.html", content: "<!doctype html><html><head></head><body><main><section><footer>End</footer></main></body></html>" },
+    { path: "style.css", content: "body { margin: 0; }" }
+  ]);
+  assert.equal(result.passed, false);
+  assert.ok(result.errors.join(" ").includes("closes </main> before closing <section>"));
+});
+
+test("project audit accepts balanced HTML containers", () => {
+  const result = checkProjectFiles([
+    { path: "index.html", content: "<!doctype html><html><head></head><body><main><section><footer>End</footer></section></main></body></html>" },
+    { path: "style.css", content: "body { margin: 0; }" }
+  ]);
+  assert.equal(result.passed, true);
+});
 
 function request(path, { method = "POST", headers = {}, body } = {}) {
   return new Request(`https://creatorflow-ai-at6.pages.dev${path}`, {

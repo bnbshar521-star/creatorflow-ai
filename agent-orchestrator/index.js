@@ -987,7 +987,7 @@ export class BuilderTaskAgent extends DurableObject {
         // This catches truncated HTML even when its opening <html>/<body> tags exist,
         // and requires real CSS/JS source files for browser applications.
         let structuralAudit = auditBuilderDeliverable(generated.files, task.prompt, kind);
-        for (let structureAttempt = 1; structureAttempt <= 2 && !structuralAudit.passed; structureAttempt += 1) {
+        for (let structureAttempt = 1; structureAttempt <= 3 && !structuralAudit.passed; structureAttempt += 1) {
           try {
             const repaired = await runBuilderTaskAgent(namespace, actorName, {
               latestUserMessage: task.prompt,
@@ -1038,7 +1038,7 @@ export class BuilderTaskAgent extends DurableObject {
           }
         }
         if (!structuralAudit.passed) {
-          throw new Error("Builder could not repair the incomplete project after two structural repair attempts: " + structuralAudit.errors.join(" | ").slice(0, 700) + ". No incomplete project was saved.");
+          throw new Error("Builder could not repair the incomplete project after three structural repair attempts: " + structuralAudit.errors.join(" | ").slice(0, 700) + ". No incomplete project was saved.");
         }
 
         const rootEntry = generated.files.find(file => typeof file?.path === "string" && file.path.toLowerCase() === "index.html");
