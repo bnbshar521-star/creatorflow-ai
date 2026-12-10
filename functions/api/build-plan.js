@@ -26,12 +26,18 @@ export async function onRequestOptions({ request }) {
 
 export function extractUserDesignConstraints(prompt) {
   const text = String(prompt || "").slice(0, 12000);
-  const colors = ["red","blue","green","black","white","purple","pink","orange","yellow","gray","grey","brown","أحمر","حمراء","احمر","أزرق","زرقاء","ازرق","أخضر","خضراء","اخضر","أسود","سوداء","اسود","أبيض","بيضاء","ابيض","بنفسجي","بنفسجية","وردي","وردية","برتقالي","برتقالية","أصفر","صفراء","رمادي","رمادية","بني","بنية"];
-  const foundColors = [...new Set(colors.filter((color) =>
-    new RegExp("(^|[^\\\\p{L}\\\\p{N}])" + color + "([^\\\\p{L}\\\\p{N}]|$)", "iu").test(text)
+  const colorTerms = [
+    "red", "blue", "green", "black", "white", "purple", "pink", "orange", "yellow", "gray", "grey", "brown",
+    "أحمر", "حمراء", "احمر", "أزرق", "زرقاء", "ازرق", "أخضر", "خضراء", "اخضر",
+    "أسود", "سوداء", "اسود", "أبيض", "بيضاء", "ابيض", "بنفسجي", "بنفسجية",
+    "وردي", "وردية", "برتقالي", "برتقالية", "أصفر", "صفراء", "رمادي", "رمادية", "بني", "بنية"
+  ];
+  const normalized = text.toLocaleLowerCase();
+  const foundColors = [...new Set(colorTerms.filter((color) =>
+    normalized.includes(color.toLocaleLowerCase())
   ))];
-  const direction = /\b(rtl|right.to.left)\b|من اليمين إلى اليسار|يمين إلى يسار/i.test(text) ? "rtl"
-    : /\b(ltr|left.to.right)\b|من اليسار إلى اليمين/i.test(text) ? "ltr" : null;
+  const direction = /\b(rtl|right[ -]?to[ -]?left)\b|من اليمين إلى اليسار|يمين إلى يسار/i.test(text) ? "rtl"
+    : /\b(ltr|left[ -]?to[ -]?right)\b|من اليسار إلى اليمين/i.test(text) ? "ltr" : null;
   const languageMatches = [...text.matchAll(/(?:باللغة|بلغة|language\s*[:=])\s*([\p{L}][\p{L}\s-]{1,30})/giu)]
     .map((match) => match[1].trim()).slice(0, 3);
   return {
