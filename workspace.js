@@ -424,7 +424,15 @@
         method: "POST",
         body: JSON.stringify({ project_id: activeProject.id, action: "publish" })
       });
-      if (!data.published || !data.public_url) throw new Error("The public link was not confirmed.");
+      if (!data.published || !data.public_url) {
+        if (["queued", "deploying", "building"].includes(data.deployment_status)) {
+          status("The deployment is still processing. Wait a little, then try publishing again.", "info");
+        } else {
+          throw new Error("The public link was not confirmed. Deployment status: " + (data.deployment_status || "unknown"));
+        }
+        button.disabled = false;
+        return;
+      }
       const link = $("publicProjectLink");
       link.href = data.public_url;
       link.hidden = false;
