@@ -596,23 +596,33 @@ function findMissingLocalHtmlAssets(files) {
   const known = new Set((Array.isArray(files) ? files : [])
     .map(file => String(file?.path || "").replace(/^\.\//, "")));
   const missing = new Set();
+  const resolve = (base, reference) => {
+    const clean = String(reference || "").split(/[?#]/, 1)[0];
+    if (!clean || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(clean)) return "";
+    const parts = (clean.startsWith("/") ? [] : (base ? base.split("/").slice(0, -1) : []))
+      .concat(clean.replace(/^\//, "").split("/"));
+    const resolved = [];
+    for (const part of parts) {
+      if (!part || part === ".") continue;
+      if (part === "..") { if (resolved.length) resolved.pop(); else return ""; }
+      else resolved.push(part);
+    }
+    return resolved.join("/");
+  };
   for (const file of (Array.isArray(files) ? files : [])) {
     if (!/\.html?$/i.test(String(file?.path || "")) || typeof file.content !== "string") continue;
     const htmlPath = String(file.path).replace(/^\.\//, "");
-    const refs = [];
-    for (const match of file.content.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/gi)) refs.push(match[1].trim());
-    for (const ref of refs) {
-      if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue;
-      const clean = ref.split(/[?#]/, 1)[0].replace(/^\.\//, "");
-      if (!clean) continue;
-      const parts = (clean.startsWith("/") ? [] : htmlPath.split("/").slice(0, -1)).concat(clean.replace(/^\//, "").split("/"));
-      const resolved = [];
-      for (const part of parts) {
-        if (!part || part === ".") continue;
-        if (part === "..") { if (resolved.length) resolved.pop(); }
-        else resolved.push(part);
-      }
-      const path = resolved.join("/");
+    const baseMatch = file.content.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
+    let basePath = htmlPath;
+    if (baseMatch && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(baseMatch[1])) {
+      const resolvedBase = resolve(htmlPath, baseMatch[1]);
+      if (resolvedBase) basePath = resolvedBase + "/";
+    } else if (baseMatch) {
+      continue;
+    }
+    for (const match of file.content.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+      if (baseMatch && match[1].trim() === baseMatch[1].trim()) continue;
+      const path = resolve(basePath, match[1].trim());
       if (path && !known.has(path)) missing.add(path);
     }
   }

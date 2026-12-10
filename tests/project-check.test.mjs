@@ -41,3 +41,33 @@ test("rejects projects without a root index.html preview entry", () => {
   assert.equal(result.passed,false);
   assert.match(result.errors.join(" "),/root index.html/);
 });
+
+
+test("checks every HTML page, not only the root entry", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:"<html><body><a href='about.html'>About</a></body></html>"},
+    {path:"about.html",content:"<html><body><img src='missing-team.png'></body></html>"}
+  ]);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/about.html.*missing-team.png/i);
+});
+
+test("resolves root preview references through a relative base href", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:"<html><head><base href='site/'><link rel='stylesheet' href='styles.css'></head><body><script src='app.js'></script></body></html>"},
+    {path:"site/index.html",content:"<html><body>Original</body></html>"},
+    {path:"site/styles.css",content:"body{background:url('./hero.svg')}"},
+    {path:"site/hero.svg",content:"<svg></svg>"},
+    {path:"site/app.js",content:"document.body.dataset.ready='true'"}
+  ]);
+  assert.equal(result.passed,true);
+});
+
+test("checks local CSS imports and url assets", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:"<html><head><link rel='stylesheet' href='styles.css'></head><body></body></html>"},
+    {path:"styles.css",content:"@import 'theme.css'; .hero{background:url(images/hero.webp)}"}
+  ]);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/Missing local CSS assets/);
+});

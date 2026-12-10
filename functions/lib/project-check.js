@@ -11,9 +11,10 @@ function safePath(path) {
     part.toLowerCase() === ".env" || part.toLowerCase().startsWith(".env."));
 }
 function normalizeLocalPath(base, reference) {
-  const clean = reference.split(/[?#]/, 1)[0];
-  if (!clean || clean.startsWith("#")) return "";
-  const parts = (base ? base.split("/").slice(0, -1) : []).concat(clean.split("/"));
+  const clean = String(reference || "").split(/[?#]/, 1)[0];
+  if (!clean || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(clean)) return "";
+  const parts = (clean.startsWith("/") ? [] : (base ? base.split("/").slice(0, -1) : []))
+    .concat(clean.replace(/^\//, "").split("/"));
   const result = [];
   for (const part of parts) {
     if (!part || part === ".") continue;
@@ -22,6 +23,15 @@ function normalizeLocalPath(base, reference) {
   }
   return result.join("/");
 }
+function localBaseDirectory(html, htmlPath) {
+  const match = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
+  if (!match) return htmlPath;
+  const href = match[1].trim();
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return null;
+  const resolved = normalizeLocalPath(htmlPath, href);
+  return resolved ? resolved + "/" : htmlPath;
+}
+
 export function checkProjectFiles(rawFiles) {
   const errors = [];
   const warnings = [];
@@ -48,22 +58,37 @@ export function checkProjectFiles(rawFiles) {
   const htmlFiles = files.filter(file => /\.html?$/i.test(file.path));
   const entry = byPath.has("index.html") ? "index.html" : (htmlFiles[0]?.path || "");
   if (!byPath.has("index.html")) errors.push("Missing root index.html entry file required for direct preview.");
-  if (entry) {
-    const html = byPath.get(entry) || "";
-    if (!/<html\b/i.test(html)) errors.push(`${entry} has no <html> root element.`);
-    if (!/<body\b/i.test(html)) errors.push(`${entry} has no <body> element.`);
+  for (const htmlFile of htmlFiles) {
+    const htmlPath = htmlFile.path;
+    const html = htmlFile.content;
+    if (htmlPath === entry && !/<html\b/i.test(html)) errors.push(htmlPath + " has no <html> root element.");
+    if (htmlPath === entry && !/<body\b/i.test(html)) errors.push(htmlPath + " has no <body> element.");
+    const baseDirectory = localBaseDirectory(html, htmlPath);
+    const baseMatch = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
     const refs = [];
-    for (const match of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/gi)) refs.push(match[1]);
-    const missing = [];
-    for (const ref of refs) {
-      if (/^(?:[a-z]+:|\/\/|data:|blob:|#)/i.test(ref)) continue;
-      const resolved = normalizeLocalPath(entry, ref);
-      if (resolved && !byPath.has(resolved)) missing.push(ref);
+    for (const match of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+      if (baseMatch && match[1].trim() === baseMatch[1].trim()) continue;
+      refs.push(match[1].trim());
     }
-    if (missing.length) errors.push("Missing local HTML assets: " + [...new Set(missing)].slice(0, 8).join(", "));
+    const missing = [];
+    if (baseDirectory !== null) {
+      for (const ref of refs) {
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue;
+        const resolved = normalizeLocalPath(baseDirectory, ref);
+        if (resolved && !byPath.has(resolved)) missing.push(ref);
+      }
+    }
+    if (missing.length) errors.push("Missing local HTML assets in " + htmlPath + ": " + [...new Set(missing)].slice(0, 8).join(", "));
     const moduleScripts = [...html.matchAll(/<script\b[^>]*type\s*=\s*["']module["'][^>]*>/gi)];
     if (moduleScripts.length) errors.push("ES module scripts need a build runtime; direct preview requires classic JavaScript files with local references.");
     if (/\bfetch\s*\(/.test(html)) warnings.push("The HTML contains network calls; the isolated preview blocks external connections.");
+  }
+  for (const cssFile of files.filter(file => /\.css$/i.test(file.path))) {
+    const refs = [];
+    for (const match of cssFile.content.matchAll(/(?:url\(\s*|@import\s+)["']?([^"'\)\s;]+)["']?\s*\)?/gi)) refs.push(match[1]);
+    const missing = refs.filter(ref => !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|data:|blob:)/i.test(ref))
+      .map(ref => normalizeLocalPath(cssFile.path, ref)).filter(path => path && !byPath.has(path));
+    if (missing.length) errors.push("Missing local CSS assets in " + cssFile.path + ": " + [...new Set(missing)].slice(0, 8).join(", "));
   }
   if (byPath.has("package.json")) {
     try {
