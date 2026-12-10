@@ -9,9 +9,9 @@ export function extractUserDesignConstraints(prompt) {
   ];
   const normalized = text.toLocaleLowerCase();
   const foundColors = [...new Set(colorTerms.filter(color => normalized.includes(color.toLocaleLowerCase())))];
-  const direction = /\\b(rtl|right[ -]?to[ -]?left)\\b|من اليمين إلى اليسار|يمين إلى يسار/i.test(text) ? "rtl"
-    : /\\b(ltr|left[ -]?to[ -]?right)\\b|من اليسار إلى اليمين/i.test(text) ? "ltr" : null;
-  const languageMatches = [...text.matchAll(/(?:باللغة|بلغة|language\\s*[:=])\\s*([\\p{L}][\\p{L}\\s-]{1,30})/giu)]
+  const direction = /\b(rtl|right[ -]?to[ -]?left)\b|من اليمين إلى اليسار|يمين إلى يسار/i.test(text) ? "rtl"
+    : /\b(ltr|left[ -]?to[ -]?right)\b|من اليسار إلى اليمين/i.test(text) ? "ltr" : null;
+  const languageMatches = [...text.matchAll(/(?:باللغة|بلغة|language\s*[:=])\s*([\p{L}][\p{L}\s-]{1,30})/giu)]
     .map(match => match[1].trim()).slice(0, 3);
   return {
     explicit_colors: foundColors,
