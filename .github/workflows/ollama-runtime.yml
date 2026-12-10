@@ -1,0 +1,25 @@
+name: Validate Ollama runtime
+
+on:
+  pull_request:
+    paths:
+      - "functions/lib/open-source-runtime.js"
+      - "tests/open-source-runtime.test.mjs"
+      - ".github/workflows/ollama-runtime.yml"
+  push:
+    branches: [main]
+    paths:
+      - "functions/lib/open-source-runtime.js"
+      - "tests/open-source-runtime.test.mjs"
+      - ".github/workflows/ollama-runtime.yml"
+
+jobs:
+  ollama-runtime-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run Ollama adapter tests
+        run: node --experimental-default-type=module --test tests/open-source-runtime.test.mjs
