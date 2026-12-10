@@ -116,7 +116,8 @@ export async function onRequestGet({ request, env }) {
   const githubToken = githubTokenNew || githubTokenLegacy;
   const github = githubTokenNew ? githubNew : githubLegacy;
   const checks = {
-    ai: !!env.AI,
+    // Ollama is a valid self-hosted inference provider in open-source mode too.
+    ai: !!env.AI || !!env.OLLAMA_BASE_URL,
     search_database: !!env.SEARCH_DB,
     search_index_readable: searchIndexReadable,
     search_index_populated: searchIndexReadable && searchIndexDocuments > 0,

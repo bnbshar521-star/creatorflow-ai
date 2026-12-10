@@ -98,3 +98,20 @@ test("health preflight responds without requiring secrets", async () => {
   const response = await onRequestOptions({ request });
   assert.equal(response.status, 204);
 });
+
+
+test("health accepts self-hosted Ollama when managed Workers AI is disabled", async () => {
+  await withGitHubMock(async () => {
+    const env = {
+      ...configuredEnv(2),
+      AI: undefined,
+      OSS_ONLY: "true",
+      OLLAMA_BASE_URL: "https://ollama.example.test"
+    };
+    const request = new Request("https://creatorflow-ai-at6.pages.dev/api/health");
+    const response = await onRequestGet({ request, env });
+    const body = await response.json();
+    assert.equal(body.checks.ai, true);
+    assert.equal(body.status, "ready");
+  });
+});
