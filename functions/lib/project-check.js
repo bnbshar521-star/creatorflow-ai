@@ -39,6 +39,70 @@ function isUnsafeReference(reference) {
     /^data\s*:\s*text\/html/i.test(String(reference || "").trim());
 }
 
+function sourceStructureIssues(path, content) {
+  const issues = [];
+  const isJavaScript = /\.(?:js|mjs|cjs)$/i.test(path);
+  const isCss = /\.css$/i.test(path);
+  if (!isJavaScript && !isCss) return issues;
+
+  // Lightweight lexical integrity check; never executes untrusted project code.
+  let state = "code";
+  let escaped = false;
+  const delimiters = [];
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i];
+    const next = content[i + 1];
+
+    if (state === "single" || state === "double" || state === "template") {
+      if (escaped) { escaped = false; continue; }
+      if (ch === "\\") { escaped = true; continue; }
+      if (state === "single" && ch === "'") state = "code";
+      else if (state === "double" && ch === '"') state = "code";
+      else if (state === "template" && ch === "\`") state = "code";
+      else if (state === "template" && ch === "$" && next === "{") {
+        delimiters.push("TEMPLATE_EXPR");
+        state = "code";
+        i += 1;
+      }
+      continue;
+    }
+
+    if (state === "line_comment") {
+      if (ch === "\n") state = "code";
+      continue;
+    }
+    if (state === "block_comment") {
+      if (ch === "*" && next === "/") { state = "code"; i += 1; }
+      continue;
+    }
+
+    if (ch === "'") { state = "single"; continue; }
+    if (ch === '"') { state = "double"; continue; }
+    if (isJavaScript && ch === "\`") { state = "template"; continue; }
+    if (isJavaScript && ch === "/" && next === "/") { state = "line_comment"; i += 1; continue; }
+    if (ch === "/" && next === "*") { state = "block_comment"; i += 1; continue; }
+
+    if (ch === "{") delimiters.push("{");
+    else if (ch === "}") {
+      const top = delimiters.pop();
+      if (top === "TEMPLATE_EXPR") state = "template";
+      else if (top !== "{") {
+        issues.push("contains an unmatched closing brace");
+        break;
+      }
+    }
+  }
+
+  if (state === "single" || state === "double") issues.push("ends inside an unfinished string");
+  if (state === "template") issues.push("ends inside an unfinished template literal");
+  if (state === "block_comment") issues.push("ends inside an unfinished block comment");
+  if (delimiters.length) issues.push("contains an unclosed code block or template expression");
+  if (isCss && content.trim() && !content.trim().endsWith("}")) {
+    issues.push("stylesheet does not end at a complete CSS rule");
+  }
+  return issues.map(issue => path + " " + issue + ".");
+}
+
 function htmlReferences(html) {
   const refs = [];
   const attributes = /\b(src|href|poster|action|formaction|xlink:href)\s*=\s*(["'])(.*?)\2/gi;
@@ -75,6 +139,7 @@ export function checkProjectFiles(rawFiles) {
     files.push({ path, content });
   }
   if (total > MAX_TOTAL_CHARS) errors.push("Project exceeds the 120,000-character combined limit.");
+  for (const file of files) errors.push(...sourceStructureIssues(file.path, file.content));
   const byPath = new Map(files.map(file => [file.path, file.content]));
   const htmlFiles = files.filter(file => /\.html?$/i.test(file.path));
   const entry = byPath.has("index.html") ? "index.html" : (htmlFiles[0]?.path || "");
@@ -85,6 +150,8 @@ export function checkProjectFiles(rawFiles) {
     const html = htmlFile.content;
     if (htmlPath === entry && !/<html\b/i.test(html)) errors.push(htmlPath + " has no <html> root element.");
     if (htmlPath === entry && !/<body\b/i.test(html)) errors.push(htmlPath + " has no <body> element.");
+    if (htmlPath === entry && !/<\/body\s*>/i.test(html)) errors.push(htmlPath + " has no closing </body> tag.");
+    if (htmlPath === entry && !/<\/html\s*>/i.test(html)) errors.push(htmlPath + " has no closing </html> tag.");
     const baseDirectory = localBaseDirectory(html, htmlPath);
     const baseMatch = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
     const refs = htmlReferences(html);
