@@ -618,7 +618,8 @@ test("Builder routes full-stack application briefs to the App Builder and valida
     security_requirements: ["Authenticate users", "Enforce ownership on the server"], risks: [], open_questions: []
   };
   const files = [
-    { path: "index.html", language: "html", purpose: "Dashboard UI", content: "<!doctype html><html><body><main id='app'>Tasks</main></body></html>" },
+    { path: "index.html", language: "html", purpose: "Dashboard UI", content: "<!doctype html><html><head><link rel='stylesheet' href='style.css'></head><body><main id='app'>Tasks</main></body></html>" },
+    { path: "style.css", language: "css", purpose: "Dashboard styles", content: "body{font-family:system-ui;margin:0} main{padding:1rem}" },
     { path: "functions/api/tasks.js", language: "javascript", purpose: "Authenticated task API", content: "export async function onRequestGet(){return Response.json({tasks:[]});}" },
     { path: "supabase/migrations/0001_tasks.sql", language: "sql", purpose: "Task schema", content: "create table if not exists public.tasks (id uuid primary key);" }
   ];
@@ -636,7 +637,7 @@ test("Builder routes full-stack application briefs to the App Builder and valida
     assert.equal(response.status, 200);
     assert.equal(data.builder_kind, "app_builder");
     assert.equal(data.code_generation.builder_agent, "app_builder");
-    assert.equal(data.file_validation.accepted, 3);
+    assert.equal(data.file_validation.accepted, 4);
     assert.equal(data.ready_for_review, true);
     assert.ok(calls.some(call => call.name === "app_builder"));
     assert.equal(calls.some(call => call.name === "website_builder"), false);
