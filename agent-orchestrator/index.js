@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { getTextModelName, hasTextModel, runTextModel } from "../functions/lib/open-source-runtime.js";
 import { extractUserDesignConstraints } from "../functions/lib/design-constraints.js";
+import { checkProjectFiles } from "../functions/lib/project-check.js";
 const MAX_INPUT_CHARS = 28000;
 
 function parseStructuredOutput(value) {
@@ -1062,14 +1063,20 @@ export class BuilderTaskAgent extends DurableObject {
           ...(review && typeof review === "object" ? review : {}),
           repair_attempts: repairAttempts
         };
+        // Model review is not a substitute for deterministic checks. A build
+        // cannot be marked ready for downstream backup/release when paths,
+        // required preview files, local references, or static security checks fail.
+        const projectAudit = checkProjectFiles(task.generated?.files || []);
+        const readyForReview = review?.verdict === "pass" && projectAudit.passed;
         await save({
           status: "completed", stage: "completed", progress: 100,
           result: {
             project_type: task.blueprint?.project_type || "web_application",
             blueprint: task.blueprint,
             quality_review: review,
+            project_audit: projectAudit,
             code_generation: task.generated,
-            ready_for_review: review?.verdict === "pass",
+            ready_for_review: readyForReview,
             files_saved: false,
             tests_executed: false,
             deployed: false
