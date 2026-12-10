@@ -51,13 +51,45 @@ export function validateGeneratedProject(rawFiles, prompt = "", projectType = ""
   const hasCss = files.some(file => /\.css$/i.test(String(file?.path || "")));
   const hasJs = files.some(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
   if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
-  const needsInteractionCode = detectBuilderKind(prompt, projectType) === "app_builder" ||
+  const builderKind = detectBuilderKind(prompt, projectType);
+  const needsInteractionCode = builderKind === "app_builder" ||
     /\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\b/i.test(String(prompt || "")) ||
     /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة/.test(String(prompt || ""));
   if (hasHtml && needsInteractionCode && !hasJs) {
     errors.push("This application request requires a JavaScript implementation file.");
   }
-  return { ...audit, passed: audit.passed && errors.length === 0, errors: errors.slice(0, 20) };
+
+  // Application builds must contain implementation, not merely a shell with
+  // three filenames. This gate checks the actual files before review or save.
+  if (builderKind === "app_builder") {
+    const htmlFile = files.find(file => String(file?.path || "").toLowerCase() === "index.html");
+    const cssFile = files.filter(file => /\.css$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\n");
+    const jsFile = files.filter(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\n");
+    const html = String(htmlFile?.content || "");
+    if (!htmlFile) errors.push("Application builds must include a root index.html entry point.");
+    if (files.length < 3) errors.push("Application builds require separate complete HTML, CSS, and JavaScript files; a single-file shell is not an application.");
+    if (html.length < 300) errors.push("The root HTML file is only a shell; generate the actual application interface.");
+    if (cssFile.length < 120) errors.push("The stylesheet is missing or too small to implement the application design.");
+    if (jsFile.length < 250) errors.push("The JavaScript implementation is missing or too small to implement application behavior.");
+
+    const source = [html, cssFile, jsFile].join("\n");
+    const requested = String(prompt || "");
+    const requiredFeatures = [
+      ["product catalogue", /(?:product catalog|catalogue|products|product listing|المنتجات|قائمة المنتجات|كتالوج)/i],
+      ["product search", /(?:search|بحث)/i],
+      ["product filtering", /(?:filter|تصفية|فرز)/i],
+      ["shopping cart", /(?:cart|basket|سلة المشتريات|سلة|إضافة للسلة|اضافة للسلة)/i],
+      ["checkout", /(?:checkout|إتمام الطلب|اتمام الطلب|إتمام الشراء|اتمام الشراء|الدفع)/i],
+      ["admin dashboard", /(?:admin|لوحة التحكم|لوحة الإدارة|لوحة الادارة)/i],
+      ["product management", /(?:manage products|product management|إدارة المنتجات|ادارة المنتجات)/i]
+    ];
+    for (const [label, pattern] of requiredFeatures) {
+      if (pattern.test(requested) && !pattern.test(source)) {
+        errors.push("The requested " + label + " workflow is not represented in the generated source.");
+      }
+    }
+  }
+  return { ...audit, passed: audit.passed && errors.length === 0, errors: errors.slice(0, 30) };
 }
 
 export function validateBuilderFiles(rawFiles) {
@@ -316,6 +348,9 @@ export async function onRequestPost({ request, env }) {
             "Preserve the requested design, language, features, and all working content.",
             "Add every missing local asset using the exact referenced path.",
             "Ensure root index.html is a complete document with closing body and html tags.",
+            "For application builds, do not merely repair HTML tags: implement the missing requested workflows in working JavaScript and add or replace complete CSS/JS/HTML files as needed.",
+            "For an online store, implement the requested catalogue, search/filter, product details, cart state and quantity updates, checkout form, and admin product CRUD using real event handlers and state changes, not labels or placeholder buttons.",
+            "If the backend cannot support real order/payment processing, state that limitation and never pretend a real order or payment occurred.",
             "For interactive projects include the referenced JavaScript and implement requested interactions.",
             "Return only valid JSON with a non-empty files array of path, language, purpose, content.",
             "Do not claim tests, execution, saving, or deployment occurred."
