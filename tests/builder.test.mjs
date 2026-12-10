@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectBuilderKind, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { detectBuilderKind, extractUserDesignConstraints, validateBuilderFiles } from "../functions/api/build-plan.js";
 
 test("routes Arabic website requests to the Website Builder", () => {
   assert.equal(detectBuilderKind("ابني موقع تعريفي لشركتي"), "website_builder");
@@ -36,4 +36,20 @@ test("rejects a project whose accepted files exceed the aggregate limit", () => 
   );
   assert.equal(result.files.length, 0);
   assert.equal(result.rejected, 5);
+});
+
+test("extracts explicit design constraints without overriding the user's choices", () => {
+  const result = extractUserDesignConstraints("صمم الموقع باللون الأحمر وخلفية بيضاء وباللغة العربية واتجاه RTL");
+  assert.ok(result.explicit_colors.includes("أحمر"));
+  assert.ok(result.explicit_colors.includes("بيضاء"));
+  assert.equal(result.explicit_direction, "rtl");
+  assert.match(result.precedence_rule, /explicit requirements are binding/i);
+  assert.match(result.original_user_brief, /اللون الأحمر/);
+});
+
+test("keeps English color constraints and does not invent a direction", () => {
+  const result = extractUserDesignConstraints("Build a black and blue landing page");
+  assert.ok(result.explicit_colors.includes("black"));
+  assert.ok(result.explicit_colors.includes("blue"));
+  assert.equal(result.explicit_direction, null);
 });
