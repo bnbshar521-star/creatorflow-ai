@@ -98,8 +98,8 @@ export async function onRequestPost({ request, env }) {
     (Array.isArray(user?.identities) && user.identities.some((identity) => identity.provider === "google"));
   if (!user?.id || !isGoogleUser) return json({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin);
 
-  if (env.OSS_ONLY === "true") {
-    return json({ error: "The self-hosted coding agent is not connected yet. The Builder will not use managed agents while OSS_ONLY is enabled.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
+  if (!env.OLLAMA_BASE_URL) {
+    return json({ error: "The open-source Builder runtime is not connected. Configure OLLAMA_BASE_URL for the self-hosted Ollama service on the Pages project and the Builder Durable Object. No managed or paid inference fallback is used for project generation.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
   }
 
   let body;
@@ -202,8 +202,8 @@ export async function onRequestPost({ request, env }) {
         draftReply: JSON.stringify({
           approved_architecture_blueprint: blueprint,
           instruction: builderKind === "app_builder"
-            ? "Implement the application in this approved blueprint. This project runs on CreatorFlow's Cloudflare Pages + Pages Functions + Supabase stack; use that stack by default and do not introduce MongoDB, Express, a separate Node server, or paid services unless the user explicitly requests them. For an online store, create a coherent working MVP slice covering catalogue, product details, search/filter, cart quantity changes, server-validated order creation, stock validation, customer order history, and admin-only product/order management. Include schema/migration files, complete endpoint files, frontend files, authorization and validation, and meaningful tests. Never output disconnected snippets or pretend a feature works when only a placeholder exists. Do not claim execution or deployment."
-            : "Implement the responsive website in this approved blueprint as complete semantic HTML, CSS and accessible interactions compatible with the existing Cloudflare Pages deployment. Do not invent backend behavior or claim execution or deployment."
+            ? "Implement the application in this approved blueprint. The latest user request and conversation context are the source of truth: preserve every explicit customer requirement exactly, including colors, language, branding, page order, layout, workflows, features, exclusions, and requested technology. Treat them as hard acceptance criteria; never silently substitute your own preference. Use creative judgment only for unspecified details, and return needs_input if requirements conflict. This project runs on CreatorFlow's Cloudflare Pages + Pages Functions + Supabase stack; use that stack by default and do not introduce paid services or closed-source inference APIs. For an online store, implement only the workflows requested and include secure server-side validation for real orders/payments. Include complete coherent files, authorization, validation, and meaningful tests. Never output disconnected snippets or pretend a placeholder is functional. Do not claim execution or deployment."
+            : "Implement the responsive website in this approved blueprint as complete semantic HTML, CSS and accessible interactions compatible with the existing Cloudflare Pages deployment. Preserve every explicit customer requirement exactly, especially colors, language, branding, layout, sections, and features. Never substitute a different design preference. Use creative judgment only for unspecified details; ask for clarification if instructions conflict. Do not invent backend behavior or claim execution or deployment."
         }).slice(0, 7000)
       }, 120000).then((result) => ({ ...result, builder_agent: builderKind }));
     })()
@@ -235,7 +235,7 @@ export async function onRequestPost({ request, env }) {
             pages: (blueprint.pages || []).slice(0, 5),
             security_requirements: (blueprint.security_requirements || []).slice(0, 5)
           },
-          instruction: "RETRY: The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. For an online store, prioritize the storefront, styles, client interactions, Supabase migration/schema, and secure server API/auth checks. Do not return a plan instead of files. Do not claim code was executed or deployed."
+          instruction: "RETRY: The previous response did not contain usable source files. Return a compact, valid JSON object with a non-empty files array now. Prioritize 4-6 complete, coherent files for the smallest runnable vertical slice. Every file must have path, language, purpose, content. Keep each file concise. Preserve every explicit user requirement, especially exact colors, language, branding, layout, and requested features; do not substitute a different design. Use creative judgment only for unspecified details. Do not return a plan instead of files. Do not claim code was executed or deployed."
         }).slice(0, 5000)
       }, 120000);
       if (Array.isArray(retry.result?.files) && retry.result.files.length) {
