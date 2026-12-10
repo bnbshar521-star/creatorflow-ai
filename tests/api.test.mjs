@@ -578,7 +578,7 @@ test("Builder generates, quality-reviews, and returns a saveable website impleme
     assert.equal(data.status, "code_generated");
     assert.equal(data.builder_kind, "website_builder");
     assert.equal(data.code_generation.files.length, 3);
-    assert.equal(data.file_validation.accepted, 4);
+    assert.equal(data.file_validation.accepted, 3);
     assert.equal(data.ready_for_review, true);
     assert.equal(data.files_saved, false);
     assert.equal(data.tests_executed, false);
@@ -637,7 +637,7 @@ test("Builder routes full-stack application briefs to the App Builder and valida
     assert.equal(response.status, 200);
     assert.equal(data.builder_kind, "app_builder");
     assert.equal(data.code_generation.builder_agent, "app_builder");
-    assert.equal(data.file_validation.accepted, 3);
+    assert.equal(data.file_validation.accepted, 4);
     assert.equal(data.ready_for_review, true);
     assert.ok(calls.some(call => call.name === "app_builder"));
     assert.equal(calls.some(call => call.name === "website_builder"), false);
