@@ -52,7 +52,7 @@ test("rejects a single-file application shell even when HTML is structurally val
 
 test("rejects application files that omit requested commerce workflows", () => {
   const files = [
-    { path: "index.html", content: "<!doctype html><html><head><link rel=\\"stylesheet\\" href=\\"style.css\\"></head><body><main>" + "Store interface ".repeat(30) + "</main><script src=\\"app.js\\"></script></body></html>" },
+    { path: "index.html", content: `<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><main>${"Store interface ".repeat(30)}</main><script src="app.js"></script></body></html>` },
     { path: "style.css", content: "body{font-family:Arial} " + "main{display:grid;gap:1rem} ".repeat(8) },
     { path: "app.js", content: "const products=[]; function renderProducts(){ return products; } " + "/* implementation */ ".repeat(20) }
   ];
