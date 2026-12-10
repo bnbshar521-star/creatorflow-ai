@@ -47,13 +47,13 @@ export function validateGeneratedProject(rawFiles, prompt = "", projectType = ""
   const audit = checkProjectFiles(rawFiles);
   const errors = [...(audit.errors || [])];
   const files = Array.isArray(rawFiles) ? rawFiles : [];
-  const hasHtml = files.some(file => /\\.html?$/i.test(String(file?.path || "")));
-  const hasCss = files.some(file => /\\.css$/i.test(String(file?.path || "")));
-  const hasJs = files.some(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  const hasHtml = files.some(file => /\.html?$/i.test(String(file?.path || "")));
+  const hasCss = files.some(file => /\.css$/i.test(String(file?.path || "")));
+  const hasJs = files.some(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
   if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
   const builderKind = detectBuilderKind(prompt, projectType);
   const needsInteractionCode = builderKind === "app_builder" ||
-    /\\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\\b/i.test(String(prompt || "")) ||
+    /\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\b/i.test(String(prompt || "")) ||
     /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة/.test(String(prompt || ""));
   if (hasHtml && needsInteractionCode && !hasJs) {
     errors.push("This application request requires a JavaScript implementation file.");
@@ -63,8 +63,8 @@ export function validateGeneratedProject(rawFiles, prompt = "", projectType = ""
   // three filenames. This gate checks the actual files before review or save.
   if (builderKind === "app_builder") {
     const htmlFile = files.find(file => String(file?.path || "").toLowerCase() === "index.html");
-    const cssFile = files.filter(file => /\\.css$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\\n");
-    const jsFile = files.filter(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\\n");
+    const cssFile = files.filter(file => /\.css$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\n");
+    const jsFile = files.filter(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || ""))).map(file => String(file.content || "")).join("\n");
     const html = String(htmlFile?.content || "");
     if (!htmlFile) errors.push("Application builds must include a root index.html entry point.");
     if (files.length < 3) errors.push("Application builds require separate complete HTML, CSS, and JavaScript files; a single-file shell is not an application.");
@@ -72,7 +72,7 @@ export function validateGeneratedProject(rawFiles, prompt = "", projectType = ""
     if (cssFile.length < 120) errors.push("The stylesheet is missing or too small to implement the application design.");
     if (jsFile.length < 250) errors.push("The JavaScript implementation is missing or too small to implement application behavior.");
 
-    const source = [html, cssFile, jsFile].join("\\n");
+    const source = [html, cssFile, jsFile].join("\n");
     const requested = String(prompt || "");
     const requiredFeatures = [
       ["product catalogue", /(?:product catalog|catalogue|products|product listing|المنتجات|قائمة المنتجات|كتالوج)/i],
