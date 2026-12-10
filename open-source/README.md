@@ -51,3 +51,7 @@ Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and C
 - Configure the self-hosted Ollama service URL and model on both the Pages Functions project and the Builder Durable Object runtime. OLLAMA_MODEL selects the installed model. The host must be an owner-controlled machine or server reachable over HTTPS; localhost is only valid from the same runtime host.
 - The Website Builder and App Builder treat the customer's explicit requirements as binding acceptance criteria. They must preserve requested colors, language, brand, layout, pages, workflows, and exclusions. Creative discretion applies only to unspecified details; conflicting instructions require clarification.
 - Open-source software and self-hosting remove dependence on expiring third-party AI trial quotas, but do not remove compute, memory, storage, bandwidth, concurrency, or hosting limits. Do not advertise literally unlimited capacity or zero operating cost.
+
+
+## Buyer handoff
+See [BUYER-HANDOFF.md](BUYER-HANDOFF.md) for buyer-side installation, secure endpoint, Cloudflare Worker/Pages configuration, strict-mode verification, and ownership transfer.
