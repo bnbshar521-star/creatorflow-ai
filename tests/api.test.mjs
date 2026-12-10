@@ -568,6 +568,7 @@ test("Builder generates, quality-reviews, and returns a saveable website impleme
       headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
       body: JSON.stringify({ prompt: "Create a responsive portfolio website", conversationId: "website-test" })
     }), env: {
+      OLLAMA_BASE_URL: "https://ollama.example.test",
       BUILDER_ARCHITECT: namespace("architect", blueprint),
       BUILDER_QUALITY: namespace("quality", { verdict: "pass", score: 96, issues: [], required_fixes: [] }),
       WEBSITE_BUILDER: namespace("website_builder", { summary: "Portfolio generated", files, implementation_steps: [], setup_instructions: [], acceptance_criteria: [], tests: [], security_checks: [], blockers: [] })
@@ -626,6 +627,7 @@ test("Builder routes full-stack application briefs to the App Builder and valida
       headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
       body: JSON.stringify({ prompt: "Build a SaaS task dashboard with accounts, database, and backend API", conversationId: "app-test" })
     }), env: {
+      OLLAMA_BASE_URL: "https://ollama.example.test",
       BUILDER_ARCHITECT: namespace("architect", blueprint),
       BUILDER_QUALITY: namespace("quality", { verdict: "pass", score: 94, issues: [], required_fixes: [] }),
       APP_BUILDER: namespace("app_builder", { summary: "Task dashboard generated", files, implementation_steps: [], setup_instructions: [], acceptance_criteria: [], tests: [], security_checks: [], blockers: [] })
