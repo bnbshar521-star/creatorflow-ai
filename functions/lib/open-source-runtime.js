@@ -27,10 +27,24 @@ export async function runTextModel(env, options) {
     const model = getTextModelName(env);
     const headers = { "Content-Type": "application/json", "Accept": "application/json" };
     if (env.OLLAMA_API_KEY) headers.Authorization = `Bearer ${env.OLLAMA_API_KEY}`;
+    const requestedContext = Number.parseInt(env.OLLAMA_NUM_CTX || "16384", 10);
+    const numCtx = Number.isInteger(requestedContext) && requestedContext >= 4096
+      ? Math.min(requestedContext, 131072)
+      : 16384;
     const response = await fetch(`${baseUrl}/api/chat`, {
       method: "POST", headers,
-      body: JSON.stringify({ model, messages: options.messages, stream: false, options: { temperature: options.temperature ?? 0.25, num_predict: options.max_tokens ?? 1600 } }),
-      signal: AbortSignal.timeout(90000)
+      body: JSON.stringify({
+        model,
+        messages: options.messages,
+        stream: false,
+        think: false,
+        options: {
+          temperature: options.temperature ?? 0.25,
+          num_predict: options.max_tokens ?? 1600,
+          num_ctx: numCtx
+        }
+      }),
+      signal: AbortSignal.timeout(180000)
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`Ollama request failed (${response.status}).`);

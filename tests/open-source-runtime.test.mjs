@@ -31,7 +31,22 @@ test("Ollama adapter maps chat messages and model options", async () => {
     assert.equal(result.provider, "ollama");
     assert.equal(captured.url, "https://ollama.example.com/api/chat");
     assert.equal(captured.body.stream, false);
+    assert.equal(captured.body.think, false);
     assert.equal(captured.body.options.num_predict, 321);
+    assert.equal(captured.body.options.num_ctx, 16384);
     assert.equal(captured.init.headers.Authorization, "Bearer test-secret");
+  } finally { globalThis.fetch = originalFetch; }
+});
+test("Ollama context window can be configured", async () => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (_url, init) => {
+    captured = JSON.parse(init.body);
+    return new Response(JSON.stringify({ message: { content: "ok" } }), { status: 200 });
+  };
+  try {
+    await runTextModel({ OLLAMA_BASE_URL: "https://ollama.example.com", OLLAMA_NUM_CTX: "32768" }, { messages: [{ role: "user", content: "test" }] });
+    assert.equal(captured.options.num_ctx, 32768);
+    assert.equal(captured.think, false);
   } finally { globalThis.fetch = originalFetch; }
 });

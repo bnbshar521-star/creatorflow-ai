@@ -13,7 +13,7 @@ This directory documents the self-hosted runtime that CreatorFlow can connect to
 ## Current integration in this branch
 - Text model: Ollama /api/chat adapter in functions/lib/open-source-runtime.js.
 - Image generation: ComfyUI API adapter in functions/lib/comfyui-runtime.js. Configure COMFYUI_BASE_URL and COMFYUI_WORKFLOW_JSON; the example API workflow is open-source/comfyui-workflow.example.json.
-- Default model: qwen3:8b (override with OLLAMA_MODEL).
+- Default model: qwen3:8b (override with OLLAMA_MODEL). The adapter disables Qwen3 thinking mode for machine-readable agent output and defaults to a 16K context window; override with OLLAMA_NUM_CTX (4K–128K) according to available memory.
 - Strict OSS mode: set OSS_ONLY=true. In this mode chat will not fall back to managed Workers AI.
 - Configure OLLAMA_BASE_URL as an HTTPS endpoint reachable from Cloudflare Pages. A private laptop service is not reachable from Pages without a properly secured private connection or tunnel.
 - Optional OLLAMA_API_KEY is sent as a Bearer token to a trusted HTTPS reverse proxy. It is never exposed to browser code.
