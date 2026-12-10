@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { detectBuilderKind, extractUserDesignConstraints, isOpenSourceRuntimeUnavailable, validateBuilderFiles } from "../functions/api/build-plan.js";
 import { isInferenceQuotaError } from "../functions/lib/inference-errors.js";
+import { checkProjectFiles } from "../functions/lib/project-check.js";
 
 test("recognizes quota and rate-limit errors across provider wording variants", () => {
   assert.equal(isInferenceQuotaError("Error 4006: request quota reached"), true);
@@ -24,6 +25,13 @@ test("routes Arabic apps and software requests to the App Builder", () => {
 
 test("uses the project type when the prompt is ambiguous", () => {
   assert.equal(detectBuilderKind("Build my idea", "web_application"), "app_builder");
+});
+
+test("rejects incomplete generated projects before they can pass quality review", () => {
+  const audit = checkProjectFiles([{ path: "index.html", content: "<!doctype html><html><head><link rel=\"stylesheet\" href=\"style.css\"></head><body><script src=\"app.js\"></script>" }]);
+  assert.equal(audit.passed, false);
+  assert.ok(audit.errors.some(error => /closing <\/body>/i.test(error)));
+  assert.ok(audit.errors.some(error => /Missing local HTML assets/.test(error)));
 });
 
 test("accepts valid project files and rejects unsafe or duplicate paths", () => {
