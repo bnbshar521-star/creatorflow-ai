@@ -20,7 +20,10 @@ function parseStructuredOutput(value) {
 async function runAgent(ctx, env, request, config) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   if (!hasTextModel(env)) {
-    return Response.json({ error: "No text inference provider is configured. Set OLLAMA_BASE_URL, or enable the managed provider when OSS_ONLY is not true." }, { status: 503 });
+    const message = env.OSS_ONLY === "true"
+      ? "Strict open-source mode is enabled, but OLLAMA_BASE_URL is missing on the creatorflow-agent-orchestrator Worker. Configure the buyer-owned Ollama endpoint; managed inference fallback is disabled."
+      : "No text inference provider is configured. Set OLLAMA_BASE_URL, or enable the managed provider when OSS_ONLY is not true.";
+    return Response.json({ error: message, code: env.OSS_ONLY === "true" ? "OPEN_SOURCE_RUNTIME_NOT_CONNECTED" : "TEXT_PROVIDER_NOT_CONFIGURED" }, { status: 503 });
   }
 
   let input;
