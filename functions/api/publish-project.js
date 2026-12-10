@@ -99,7 +99,7 @@ export async function onRequestGet({ request, env }) {
     if (!project) return reply({ error: "Project not found." }, 404, origin);
     const publication = await getPublication(env, projectId, auth.user.id);
     return reply({
-      published: !!publication && ["success", "active", "idle", "queued", "deploying"].includes(publication.deployment_status),
+      published: !!publication && ["success", "active", "idle"].includes(publication.deployment_status),
       public_url: publication?.pages_url || (publication?.slug
         ? new URL("/p/" + encodeURIComponent(publication.slug), request.url).href : null),
       pages_url: publication?.pages_url || null,
