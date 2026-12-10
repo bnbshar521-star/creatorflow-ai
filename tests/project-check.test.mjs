@@ -36,6 +36,44 @@ test("rejects module scripts that the direct preview cannot execute", () => {
   assert.match(result.errors.join(" "),/ES module scripts/);
 });
 
+test("checks srcset and poster references in addition to src and href", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:'<html><body><img srcset="small.webp 480w, large.webp 1200w"><video poster="cover.webp"></video></body></html>'},
+    {path:"small.webp",content:"image"}
+  ]);
+  assert.equal(result.passed,false);
+  assert.match(result.errors.join(" "),/large.webp|cover.webp/);
+});
+
+test("flags unsafe HTML URLs and unsafe external-window links", () => {
+  const result = checkProjectFiles([{
+    path:"index.html",
+    content:'<html><body><a href="javascript:alert(1)" target="_blank">Open</a></body></html>'
+  }]);
+  assert.equal(result.passed,false);
+  assert.match(result.security_issues.join(" "),/Unsafe href URL/);
+  assert.match(result.security_issues.join(" "),/noopener noreferrer/);
+});
+
+test("warns about duplicate HTML ids and missing linked page anchors", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:'<html><body><a href="about.html#team">Team</a><div id="hero"></div><div id="hero"></div></body></html>'},
+    {path:"about.html",content:'<html><body><section id="company"></section></body></html>'}
+  ]);
+  assert.equal(result.passed,true);
+  assert.match(result.warnings.join(" "),/Duplicate HTML id/);
+  assert.match(result.warnings.join(" "),/Anchor "#team" was not found/);
+});
+
+test("flags dynamic JavaScript execution patterns for review", () => {
+  const result = checkProjectFiles([
+    {path:"index.html",content:'<html><body><script src="app.js"></script></body></html>'},
+    {path:"app.js",content:'const run = new Function("return 1");'}
+  ]);
+  assert.equal(result.passed,false);
+  assert.match(result.security_issues.join(" "),/Dynamic code execution/);
+});
+
 test("rejects projects without a root index.html preview entry", () => {
   const result = checkProjectFiles([{path:"README.md",content:"Project notes"}]);
   assert.equal(result.passed,false);
