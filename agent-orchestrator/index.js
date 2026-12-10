@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-
-const MODEL = "@cf/google/gemma-4-26b-a4b-it";
+import { getTextModelName, hasTextModel, runTextModel } from "../functions/lib/open-source-runtime.js";
 const MAX_INPUT_CHARS = 28000;
 
 function parseStructuredOutput(value) {
@@ -20,8 +19,8 @@ function parseStructuredOutput(value) {
 
 async function runAgent(ctx, env, request, config) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return Response.json({ error: "Workers AI binding is unavailable." }, { status: 503 });
+  if (!hasTextModel(env)) {
+    return Response.json({ error: "No text inference provider is configured. Set OLLAMA_BASE_URL, or enable the managed provider when OSS_ONLY is not true." }, { status: 503 });
   }
 
   let input;
@@ -46,7 +45,7 @@ async function runAgent(ctx, env, request, config) {
   const promptData = JSON.stringify({ latestUserMessage, recentHistory, conversationMemory, researchContext, draftReply, reviewFindings }).slice(0, MAX_INPUT_CHARS);
 
   try {
-    const modelResult = await env.AI.run(MODEL, {
+    const modelResult = await runTextModel(env, {
       messages: [
         {
           role: "system",
@@ -71,7 +70,7 @@ async function runAgent(ctx, env, request, config) {
     // instead of failing the whole request at the first parse error.
     if (result.parse_error) {
       const repairInput = String(result.raw_output || raw).slice(0, 7000);
-      const repairResult = await env.AI.run(MODEL, {
+      const repairResult = await runTextModel(env, {
         messages: [
           {
             role: "system",
@@ -103,12 +102,13 @@ async function runAgent(ctx, env, request, config) {
 
     return Response.json({
       agent: config.name,
-      model: MODEL,
+      model: getTextModelName(env),
+      provider: env.OLLAMA_BASE_URL ? "ollama" : "cloudflare",
       result,
       status: result.parse_error ? "parse_error" : "completed"
     });
   } catch (error) {
-    const detail = String(error?.message || "Workers AI request failed").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
+    const detail = String(error?.message || "Text inference request failed").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
     await ctx.storage.put("last_run", {
       agent: config.name,
       status: "failed",
