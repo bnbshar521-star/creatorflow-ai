@@ -202,7 +202,7 @@ export async function onRequestPost({ request, env }) {
       updated_at: new Date().toISOString()
     });
     return reply({
-      published: true,
+      published: ["success", "active", "idle"].includes(deployment.deployment_status),
       project_id: projectId,
       project_name: project.name,
       public_url: deployment.pages_url,
