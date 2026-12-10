@@ -43,6 +43,23 @@ export function detectBuilderKind(prompt, projectType = "") {
   return "website_builder";
 }
 
+export function validateGeneratedProject(rawFiles, prompt = "", projectType = "") {
+  const audit = checkProjectFiles(rawFiles);
+  const errors = [...(audit.errors || [])];
+  const files = Array.isArray(rawFiles) ? rawFiles : [];
+  const hasHtml = files.some(file => /\\.html?$/i.test(String(file?.path || "")));
+  const hasCss = files.some(file => /\\.css$/i.test(String(file?.path || "")));
+  const hasJs = files.some(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
+  const needsInteractionCode = detectBuilderKind(prompt, projectType) === "app_builder" ||
+    /\\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\\b/i.test(String(prompt || "")) ||
+    /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة/.test(String(prompt || ""));
+  if (hasHtml && needsInteractionCode && !hasJs) {
+    errors.push("This application request requires a JavaScript implementation file.");
+  }
+  return { ...audit, passed: audit.passed && errors.length === 0, errors: errors.slice(0, 20) };
+}
+
 export function validateBuilderFiles(rawFiles) {
   const seenPaths = new Set();
   const candidates = Array.isArray(rawFiles) ? rawFiles.slice(0, 20) : [];
@@ -273,7 +290,7 @@ export async function onRequestPost({ request, env }) {
   // rather than being saved as a broken project for the client to discover.
   const builderKind = detectBuilderKind(prompt, blueprint.project_type);
   const builderNamespace = builderKind === "app_builder" ? env.APP_BUILDER : env.WEBSITE_BUILDER;
-  let structuralValidation = checkProjectFiles(boundedFiles);
+  let structuralValidation = validateGeneratedProject(boundedFiles, prompt, blueprint.project_type);
   for (let attempt = 1; attempt <= 2 && !structuralValidation.passed && boundedFiles.length; attempt += 1) {
     try {
       const repair = await callAgent(builderNamespace, actorName, {
