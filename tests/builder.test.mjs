@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectBuilderKind, extractUserDesignConstraints, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { detectBuilderKind, extractUserDesignConstraints, isOpenSourceRuntimeUnavailable, validateBuilderFiles } from "../functions/api/build-plan.js";
 
 test("routes Arabic website requests to the Website Builder", () => {
   assert.equal(detectBuilderKind("ابني موقع تعريفي لشركتي"), "website_builder");
@@ -52,4 +52,11 @@ test("keeps English color constraints and does not invent a direction", () => {
   assert.ok(result.explicit_colors.includes("black"));
   assert.ok(result.explicit_colors.includes("blue"));
   assert.equal(result.explicit_direction, null);
+});
+
+test("identifies missing or failed self-hosted inference as a setup blocker", () => {
+  assert.equal(isOpenSourceRuntimeUnavailable("No text inference provider is configured."), true);
+  assert.equal(isOpenSourceRuntimeUnavailable("OSS_ONLY is enabled, but OLLAMA_BASE_URL is not configured."), true);
+  assert.equal(isOpenSourceRuntimeUnavailable("Agent inference failed: Ollama request failed (502)."), true);
+  assert.equal(isOpenSourceRuntimeUnavailable("Builder agent binding is not configured."), false);
 });
