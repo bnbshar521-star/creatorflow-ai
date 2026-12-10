@@ -21,7 +21,9 @@ function deterministicQualityFallback(files, prompt, audit) {
     issues.push("A complete root index.html document is required.");
   }
   if (!css.length) issues.push("No stylesheet was generated; visual completeness cannot be checked.");
-  const asksForInteraction = /\b(cart|basket|search|filter|form|button|interactive|سلة|بحث|تصفية|نموذج|زر|تفاعلي)\b/i.test(String(prompt || ""));
+  const promptText = String(prompt || "");
+  const asksForInteraction = /\b(?:cart|basket|search|filter|form|button|interactive)\b/i.test(promptText) ||
+    /سلة|بحث|تصفية|نموذج|زر|تفاعلي/.test(promptText);
   if (asksForInteraction && !js.length) issues.push("The request includes interactive behavior but no JavaScript file was generated.");
   if (/placeholder|lorem ipsum|coming soon|todo:\s*implement|implementation pending/i.test(source)) {
     issues.push("Placeholder or unfinished implementation text was detected.");
