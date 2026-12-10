@@ -215,7 +215,7 @@
     const resolveLocal = (from, reference) => {
       const clean = String(reference || "").split(/[?#]/, 1)[0];
       if (!clean || /^(?:[a-z]+:|\/\/|data:|blob:|#)/i.test(clean)) return "";
-      const parts = from.split("/").slice(0, -1).concat(clean.split("/"));
+      const parts = (clean.startsWith("/") ? [] : from.split("/").slice(0, -1)).concat(clean.replace(/^\//, "").split("/"));
       const normalized = [];
       for (const part of parts) {
         if (!part || part === ".") continue;
@@ -225,12 +225,22 @@
       return normalized.join("/");
     };
     const parsed = new DOMParser().parseFromString(htmlFile.content, "text/html");
+    const baseNode = parsed.querySelector("base[href]");
+    let assetBase = htmlFile.path;
+    if (baseNode) {
+      const baseHref = baseNode.getAttribute("href") || "";
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(baseHref)) assetBase = null;
+      else {
+        const basePath = resolveLocal(htmlFile.path, baseHref);
+        assetBase = basePath ? basePath + "/" : "/";
+      }
+    }
     parsed.querySelectorAll("base, meta[http-equiv]").forEach(node => {
       if (node.tagName === "BASE" || (node.getAttribute("http-equiv") || "").toLowerCase() === "content-security-policy") node.remove();
     });
     const linkedStyles = new Set();
     parsed.querySelectorAll('link[rel~="stylesheet"][href]').forEach(link => {
-      const path = resolveLocal(htmlFile.path, link.getAttribute("href"));
+      const path = (assetBase ? resolveLocal(assetBase, link.getAttribute("href")) : "");
       const file = byPath.get(path);
       if (!file) return;
       linkedStyles.add(path);
@@ -239,7 +249,7 @@
       link.replaceWith(style);
     });
     parsed.querySelectorAll("script[src]").forEach(script => {
-      const path = resolveLocal(htmlFile.path, script.getAttribute("src"));
+      const path = (assetBase ? resolveLocal(assetBase, script.getAttribute("src")) : "");
       const file = byPath.get(path);
       if (!file || script.type === "module" || /\b(import|export)\s/m.test(file.content)) return;
       const inline = parsed.createElement("script");
@@ -248,7 +258,7 @@
       script.replaceWith(inline);
     });
     parsed.querySelectorAll("img[src],source[src]").forEach(node => {
-      const path = resolveLocal(htmlFile.path, node.getAttribute("src"));
+      const path = (assetBase ? resolveLocal(assetBase, node.getAttribute("src")) : "");
       const file = byPath.get(path);
       if (file && /\.svg$/i.test(path)) node.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(file.content));
     });
