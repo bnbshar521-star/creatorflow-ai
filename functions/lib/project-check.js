@@ -109,8 +109,8 @@ function htmlStructureIssues(path, html) {
   // Ignore comments and raw-text contents so markup-like text in scripts/styles
   // is not mistaken for real document elements.
   const source = String(html || "")
-    .replace(/<!--[\\s\\S]*?-->/g, " ")
-    .replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, " ");
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
   if (/<[^>]*$/.test(source.trim())) {
     issues.push(path + " ends with an incomplete HTML tag.");
   }
@@ -122,11 +122,11 @@ function htmlStructureIssues(path, html) {
     "dialog", "template"
   ]);
   const stack = [];
-  for (const match of source.matchAll(/<\\/?([a-z][a-z0-9:-]*)\\b[^>]*>/gi)) {
+  for (const match of source.matchAll(/<\/?([a-z][a-z0-9:-]*)\b[^>]*>/gi)) {
     const token = match[0];
     const tag = match[1].toLowerCase();
     if (!paired.has(tag)) continue;
-    if (/^<\\//.test(token)) {
+    if (/^<\//.test(token)) {
       const index = stack.lastIndexOf(tag);
       if (index < 0) {
         issues.push(path + " contains an unmatched closing </" + tag + "> tag.");
@@ -136,7 +136,7 @@ function htmlStructureIssues(path, html) {
         }
         stack.splice(index, 1);
       }
-    } else if (!/\\/\\s*>$/.test(token)) {
+    } else if (!/\/\s*>$/.test(token)) {
       stack.push(tag);
     }
   }
