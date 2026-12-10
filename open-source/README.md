@@ -2,6 +2,14 @@
 
 This directory documents the self-hosted runtime that CreatorFlow can connect to. The application remains on Cloudflare Pages; inference services run on infrastructure controlled by the project owner.
 
+## Specialist-agent inference
+- The Durable Object specialist agents and the long-running website/app Builder now use the same `functions/lib/open-source-runtime.js` adapter as the chat API.
+- When `OLLAMA_BASE_URL` is configured, agent inference is sent to Ollama `/api/chat`; otherwise the existing managed Workers AI path remains available unless `OSS_ONLY=true`.
+- Configure `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and optional `OLLAMA_API_KEY` on **both** the Pages project (for chat/API functions) and the separate `creatorflow-agent-orchestrator` Worker (for specialist agents and Builder). Worker-only settings do not automatically inherit Pages variables.
+- For an OSS-only buyer deployment, set `OSS_ONLY=true` and configure the Ollama endpoint on both services. Missing Ollama configuration then fails clearly instead of silently consuming Workers AI quota.
+- The repository default remains `qwen3:8b` for a lower-resource starting point. Buyers can set `OLLAMA_MODEL` to a coding-focused model that fits their own hardware; model weights, RAM/VRAM requirements, license and commercial-use terms must be checked for the exact model release.
+- Ollama must be reachable from Cloudflare over a secured HTTPS endpoint. Do not expose the Ollama port directly to the public internet. Use an authenticated reverse proxy or private network/tunnel, and keep its credential in server-side secrets.
+
 ## Current integration in this branch
 - Text model: Ollama /api/chat adapter in functions/lib/open-source-runtime.js.
 - Image generation: ComfyUI API adapter in functions/lib/comfyui-runtime.js. Configure COMFYUI_BASE_URL and COMFYUI_WORKFLOW_JSON; the example API workflow is open-source/comfyui-workflow.example.json.
