@@ -355,18 +355,37 @@
       await loadProjects(saved.project.id);
       refreshPreview();
       let auditNote = "";
+      const orchestratorAudit = generated.project_audit;
+      const reviewVerdict = String(generated.quality_review?.verdict || "unavailable").toLowerCase();
+      const releaseReady = generated.ready_for_review === true &&
+        reviewVerdict === "pass" && orchestratorAudit?.passed === true;
+      if (orchestratorAudit) {
+        auditNote = orchestratorAudit.passed
+          ? " Builder security and file audit passed."
+          : " Builder audit blocked readiness: " + [
+              ...(orchestratorAudit.errors || []),
+              ...(orchestratorAudit.security_issues || [])
+            ].slice(0,4).join(" ");
+      } else {
+        auditNote = " Builder audit evidence was not returned; this project is not release-ready.";
+      }
+      if (reviewVerdict !== "pass") {
+        auditNote += " Quality review: " + reviewVerdict + ".";
+        const reviewIssues = generated.quality_review?.blocking_issues || generated.quality_review?.issues || [];
+        if (reviewIssues.length) auditNote += " Review findings: " + reviewIssues.slice(0,3).join(" ");
+      }
       try {
         const audit = await api("/api/project-check", {method:"POST",body:JSON.stringify({files:generatedFiles})});
-        auditNote = audit.passed
-          ? " Static checks passed (" + audit.file_count + " files)."
-          : " Static checks found issues: " + (audit.errors || []).join(" ");
-        if (audit.security_issues?.length) auditNote += " Security review: " + audit.security_issues.slice(0,3).join(" ");
+        auditNote += audit.passed
+          ? " Additional workspace static checks passed (" + audit.file_count + " files)."
+          : " Additional workspace checks found issues: " + (audit.errors || []).slice(0,3).join(" ");
+        if (audit.security_issues?.length) auditNote += " Security findings: " + audit.security_issues.slice(0,3).join(" ");
         if (audit.warnings?.length) auditNote += " Warnings: " + audit.warnings.slice(0,3).join(" ");
       } catch (auditError) {
-        auditNote = " Static checks could not complete: " + auditError.message;
+        auditNote += " Additional static checks could not complete: " + auditError.message;
       }
       let repositoryNote = "";
-      if (generated.ready_for_review) {
+      if (releaseReady) {
         try {
           const health = await fetch("/api/health",{cache:"no-store"}).then(r=>r.json());
           const checks = health.checks || {};
@@ -382,7 +401,9 @@
           repositoryNote = " Workspace copy is saved; external backup was not completed.";
         }
       }
-      status("Project saved. " + saved.files_saved + " files are ready." + auditNote + repositoryNote + " Static checks are not a substitute for running the app.", generated.ready_for_review ? "ok" : "");
+      status("Project saved privately. " + saved.files_saved + " files stored." +
+        (releaseReady ? " Quality review and deterministic audit passed." : " NOT READY FOR RELEASE — review/audit must pass before backup or publishing.") +
+        auditNote + repositoryNote + " Static checks are not a substitute for running the app.", releaseReady ? "ok" : "error");
     } catch (error) { status(error.message, "error"); }
     finally { setBusy(false); }
   }
