@@ -645,8 +645,9 @@ test("Builder routes full-stack application briefs to the App Builder and valida
     security_requirements: ["Authenticate users", "Enforce ownership on the server"], risks: [], open_questions: []
   };
   const files = [
-    { path: "index.html", language: "html", purpose: "Dashboard UI", content: "<!doctype html><html><head><link rel='stylesheet' href='style.css'></head><body><main id='app'>Tasks</main></body></html>" },
-    { path: "style.css", language: "css", purpose: "Dashboard styles", content: "body{font-family:system-ui;margin:0} main{padding:1rem}" },
+    { path: "index.html", language: "html", purpose: "Dashboard UI", content: "<!doctype html><html><head><link rel='stylesheet' href='style.css'></head><body><main id='app'>" + "Task dashboard interface ".repeat(20) + "</main><script src='app.js'></script></body></html>" },
+    { path: "style.css", language: "css", purpose: "Dashboard styles", content: "body{font-family:system-ui;margin:0} main{padding:1rem} " + "section{display:grid;gap:1rem} ".repeat(8) },
+    { path: "app.js", language: "javascript", purpose: "Dashboard interactions", content: "const state={tasks:[]}; function renderTasks(){return state.tasks;} function addTask(task){state.tasks.push(task);return renderTasks();} " + "/* task interaction implementation */ ".repeat(8) },
     { path: "functions/api/tasks.js", language: "javascript", purpose: "Authenticated task API", content: "export async function onRequestGet(){return Response.json({tasks:[]});}" },
     { path: "supabase/migrations/0001_tasks.sql", language: "sql", purpose: "Task schema", content: "create table if not exists public.tasks (id uuid primary key);" }
   ];
