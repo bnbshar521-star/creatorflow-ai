@@ -44,3 +44,10 @@ Self-hosting avoids per-request vendor API charges, but not hardware, electricit
 ## ComfyUI configuration
 
 Set COMFYUI_BASE_URL to an authenticated HTTPS endpoint reachable by Pages and COMFYUI_WORKFLOW_JSON to the contents of open-source/comfyui-workflow.example.json after replacing YOUR_MODEL_CHECKPOINT.safetensors with a checkpoint installed on your ComfyUI server. The workflow must keep the {{PROMPT}} placeholder. Optional COMFYUI_API_TOKEN or Cloudflare Access service-token variables can protect a reverse-proxy endpoint. Do not publish an unauthenticated ComfyUI server.
+
+
+## Strict open-source Builder mode
+- Project generation uses the self-hosted Ollama adapter only. The /api/build-plan endpoint requires OLLAMA_BASE_URL; if it is absent, Builder returns OPEN_SOURCE_BUILDER_NOT_CONFIGURED instead of falling back to a managed or paid inference provider.
+- Configure the self-hosted Ollama service URL and model on both the Pages Functions project and the Builder Durable Object runtime. OLLAMA_MODEL selects the installed model. The host must be an owner-controlled machine or server reachable over HTTPS; localhost is only valid from the same runtime host.
+- The Website Builder and App Builder treat the customer's explicit requirements as binding acceptance criteria. They must preserve requested colors, language, brand, layout, pages, workflows, and exclusions. Creative discretion applies only to unspecified details; conflicting instructions require clarification.
+- Open-source software and self-hosting remove dependence on expiring third-party AI trial quotas, but do not remove compute, memory, storage, bandwidth, concurrency, or hosting limits. Do not advertise literally unlimited capacity or zero operating cost.
