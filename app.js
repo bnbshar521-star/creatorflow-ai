@@ -1477,7 +1477,7 @@
       const stageLabels = settings.lang === "ar"
         ? { queued: "تم وضع المهمة في قائمة التنفيذ...", architecture: "إعداد المخطط التقني...", generation: "إنشاء ملفات المشروع...", quality_review: "مراجعة الملفات والجودة...", completed: "اكتمل البناء، جارٍ حفظ الملفات..." }
         : { queued: "Builder task queued...", architecture: "Preparing the technical blueprint...", generation: "Generating project files...", quality_review: "Reviewing source files and quality...", completed: "Build complete. Saving project files..." };
-      const deadline = Date.now() + 10 * 60 * 1000;
+      const deadline = Date.now() + 30 * 60 * 1000;
       while (Date.now() < deadline) {
         const statusResponse = await fetch("/api/build-task?task_id=" + encodeURIComponent(started.task_id), {
           method: "GET",
