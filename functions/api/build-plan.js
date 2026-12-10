@@ -49,6 +49,10 @@ export function extractUserDesignConstraints(prompt) {
   };
 }
 
+export function isOpenSourceRuntimeUnavailable(message) {
+  return /no text inference provider is configured|oss_only is enabled|ollama request failed|ollama is not configured|ollama endpoint/i.test(String(message || ""));
+}
+
 export function detectBuilderKind(prompt, projectType = "") {
   const request = String(prompt || "");
   const project = String(projectType || "");
@@ -123,10 +127,6 @@ export async function onRequestPost({ request, env }) {
     (Array.isArray(user?.identities) && user.identities.some((identity) => identity.provider === "google"));
   if (!user?.id || !isGoogleUser) return json({ error: "CreatorFlow accepts Google accounts only.", code: "GOOGLE_ONLY" }, 403, origin);
 
-  if (!env.OLLAMA_BASE_URL) {
-    return json({ error: "The open-source Builder runtime is not connected. Configure OLLAMA_BASE_URL for the self-hosted Ollama service on the Pages project and the Builder Durable Object. No managed or paid inference fallback is used for project generation.", code: "OPEN_SOURCE_BUILDER_NOT_CONFIGURED" }, 503, origin);
-  }
-
   let body;
   try { body = await request.json(); }
   catch { return json({ error: "Invalid JSON request." }, 400, origin); }
@@ -154,6 +154,14 @@ export async function onRequestPost({ request, env }) {
     architecture = await callAgent(env.BUILDER_ARCHITECT, actorName, basePayload);
   } catch (firstError) {
     architectureError = firstError;
+    const firstErrorText = String(firstError?.message || "");
+    if (isOpenSourceRuntimeUnavailable(firstErrorText)) {
+      return json({
+        error: "The self-hosted open-source AI runtime is not connected or reachable. Configure Ollama on the creatorflow-agent-orchestrator Worker. No managed AI fallback is used in strict open-source mode.",
+        code: "OPEN_SOURCE_RUNTIME_NOT_CONNECTED",
+        setup_guide: "open-source/BUYER-HANDOFF.md"
+      }, 503, origin);
+    }
     // Retry transient inference/JSON failures once with a compact request.
     // The Architect has a small output budget; long chat history is not needed
     // to produce the minimum technical plan for a clearly stated build brief.
