@@ -10,6 +10,7 @@ function safePath(path) {
     part.toLowerCase() === "node_modules" || part.toLowerCase() === ".git" ||
     part.toLowerCase() === ".env" || part.toLowerCase().startsWith(".env."));
 }
+
 function normalizeLocalPath(base, reference) {
   const clean = String(reference || "").split(/[?#]/, 1)[0];
   if (!clean || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(clean)) return "";
@@ -23,6 +24,7 @@ function normalizeLocalPath(base, reference) {
   }
   return result.join("/");
 }
+
 function localBaseDirectory(html, htmlPath) {
   const match = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
   if (!match) return htmlPath;
@@ -32,11 +34,30 @@ function localBaseDirectory(html, htmlPath) {
   return resolved ? resolved + "/" : htmlPath;
 }
 
+function isUnsafeReference(reference) {
+  return /^(?:javascript|vbscript|file):/i.test(String(reference || "").trim()) ||
+    /^data\s*:\s*text\/html/i.test(String(reference || "").trim());
+}
+
+function htmlReferences(html) {
+  const refs = [];
+  const attributes = /\b(src|href|poster|action|formaction|xlink:href)\s*=\s*(["'])(.*?)\2/gi;
+  for (const match of html.matchAll(attributes)) refs.push({ attribute: match[1].toLowerCase(), value: match[3].trim() });
+  for (const match of html.matchAll(/\bsrcset\s*=\s*(["'])(.*?)\1/gi)) {
+    for (const candidate of match[2].split(",")) {
+      const value = candidate.trim().split(/\s+/)[0];
+      if (value) refs.push({ attribute: "srcset", value });
+    }
+  }
+  return refs;
+}
+
 export function checkProjectFiles(rawFiles) {
   const errors = [];
   const warnings = [];
+  const securityIssues = [];
   if (!Array.isArray(rawFiles) || !rawFiles.length) {
-    return { passed: false, errors: ["No project files were supplied."], warnings, file_count: 0, total_characters: 0, missing_references: [] };
+    return { passed: false, errors: ["No project files were supplied."], warnings, security_issues: securityIssues, file_count: 0, total_characters: 0, missing_references: [] };
   }
   if (rawFiles.length > MAX_FILES) errors.push(`Project contains more than ${MAX_FILES} files.`);
   const files = [];
@@ -58,6 +79,7 @@ export function checkProjectFiles(rawFiles) {
   const htmlFiles = files.filter(file => /\.html?$/i.test(file.path));
   const entry = byPath.has("index.html") ? "index.html" : (htmlFiles[0]?.path || "");
   if (!byPath.has("index.html")) errors.push("Missing root index.html entry file required for direct preview.");
+
   for (const htmlFile of htmlFiles) {
     const htmlPath = htmlFile.path;
     const html = htmlFile.content;
@@ -65,31 +87,61 @@ export function checkProjectFiles(rawFiles) {
     if (htmlPath === entry && !/<body\b/i.test(html)) errors.push(htmlPath + " has no <body> element.");
     const baseDirectory = localBaseDirectory(html, htmlPath);
     const baseMatch = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/i);
-    const refs = [];
-    for (const match of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
-      if (baseMatch && match[1].trim() === baseMatch[1].trim()) continue;
-      refs.push(match[1].trim());
-    }
+    const refs = htmlReferences(html);
     const missing = [];
-    if (baseDirectory !== null) {
-      for (const ref of refs) {
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue;
-        const resolved = normalizeLocalPath(baseDirectory, ref);
-        if (resolved && !byPath.has(resolved)) missing.push(ref);
+    const ids = new Set();
+    for (const match of html.matchAll(/\bid\s*=\s*(["'])(.*?)\1/gi)) {
+      const id = match[2];
+      if (ids.has(id)) warnings.push(`Duplicate HTML id "${id}" in ${htmlPath}.`);
+      ids.add(id);
+    }
+
+    for (const ref of refs) {
+      if (baseMatch && ref.attribute === "href" && ref.value === baseMatch[1].trim()) continue;
+      if (isUnsafeReference(ref.value)) {
+        securityIssues.push(`Unsafe ${ref.attribute} URL in ${htmlPath}: ${ref.value.slice(0, 100)}`);
+        continue;
+      }
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.value)) continue;
+      if (baseDirectory === null) continue;
+      const resolved = normalizeLocalPath(baseDirectory, ref.value);
+      if (resolved && !byPath.has(resolved)) missing.push(ref.value);
+      const fragment = ref.value.includes("#") ? decodeURIComponent(ref.value.split("#").pop()) : "";
+      if (fragment && resolved && byPath.has(resolved) && /\.html?$/i.test(resolved)) {
+        const targetHtml = byPath.get(resolved);
+        const targetIds = new Set([...targetHtml.matchAll(/\bid\s*=\s*(["'])(.*?)\1/gi)].map(match => match[2]));
+        if (targetIds.size && !targetIds.has(fragment)) warnings.push(`Anchor "#${fragment}" was not found in ${resolved} (linked from ${htmlPath}).`);
       }
     }
     if (missing.length) errors.push("Missing local HTML assets in " + htmlPath + ": " + [...new Set(missing)].slice(0, 8).join(", "));
+
+    for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
+      const attrs = match[1];
+      if (/\btarget\s*=\s*["']_blank["']/i.test(attrs) && !/\brel\s*=\s*["'][^"']*\bnoopener\b/i.test(attrs)) {
+        securityIssues.push(`External-window link in ${htmlPath} should include rel="noopener noreferrer".`);
+      }
+    }
     const moduleScripts = [...html.matchAll(/<script\b[^>]*type\s*=\s*["']module["'][^>]*>/gi)];
     if (moduleScripts.length) errors.push("ES module scripts need a build runtime; direct preview requires classic JavaScript files with local references.");
     if (/\bfetch\s*\(/.test(html)) warnings.push("The HTML contains network calls; the isolated preview blocks external connections.");
   }
+
   for (const cssFile of files.filter(file => /\.css$/i.test(file.path))) {
     const refs = [];
-    for (const match of cssFile.content.matchAll(/(?:url\(\s*|@import\s+)["']?([^"'\)\s;]+)["']?\s*\)?/gi)) refs.push(match[1]);
+    for (const match of cssFile.content.matchAll(/(?:url\(\s*|@import\s+)[\"']?([^\"'\)\s;]+)[\"']?\s*\)?/gi)) refs.push(match[1]);
     const missing = refs.filter(ref => !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|data:|blob:)/i.test(ref))
       .map(ref => normalizeLocalPath(cssFile.path, ref)).filter(path => path && !byPath.has(path));
     if (missing.length) errors.push("Missing local CSS assets in " + cssFile.path + ": " + [...new Set(missing)].slice(0, 8).join(", "));
+    for (const ref of refs.filter(isUnsafeReference)) securityIssues.push(`Unsafe CSS resource URL in ${cssFile.path}: ${ref.slice(0, 100)}`);
   }
+
+  for (const scriptFile of files.filter(file => /\.(?:js|mjs|cjs)$/i.test(file.path))) {
+    if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(scriptFile.content)) {
+      securityIssues.push(`Dynamic code execution pattern found in ${scriptFile.path}; review before running this project.`);
+    }
+    if (/\bdocument\.write\s*\(/.test(scriptFile.content)) warnings.push(`document.write() found in ${scriptFile.path}; it can replace the document during loading.`);
+  }
+
   if (byPath.has("package.json")) {
     try {
       const pkg = JSON.parse(byPath.get("package.json"));
@@ -99,9 +151,10 @@ export function checkProjectFiles(rawFiles) {
   }
   const missingReferences = warnings.filter(item => item.startsWith("Some local HTML assets"));
   return {
-    passed: errors.length === 0,
+    passed: errors.length === 0 && securityIssues.length === 0,
     errors: errors.slice(0, 20),
     warnings: warnings.slice(0, 20),
+    security_issues: securityIssues.slice(0, 20),
     file_count: files.length,
     total_characters: total,
     entry_file: entry || null,
