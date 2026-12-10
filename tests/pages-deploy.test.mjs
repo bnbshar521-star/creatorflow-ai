@@ -70,6 +70,36 @@ test("direct upload creates a dedicated Pages project, uploads missing assets, a
   });
 });
 
+test("deployment returns queued status without falsely claiming success", async () => {
+  const mock = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/pages/projects/cf-12345678-abcdef12") && (init.method || "GET") === "GET") {
+      return new Response(JSON.stringify({ success: true, result: { name: "cf-12345678-abcdef12", subdomain: "cf-12345678-abcdef12.pages.dev" } }));
+    }
+    if (url.pathname.endsWith("/upload-token")) {
+      return new Response(JSON.stringify({ success: true, result: { jwt: "short-lived-pages-upload-jwt" } }));
+    }
+    if (url.pathname.endsWith("/pages/assets/check-missing")) {
+      return new Response(JSON.stringify({ success: true, result: [] }));
+    }
+    if (url.pathname.endsWith("/deployments") && init.method === "POST") {
+      return new Response(JSON.stringify({ success: true, result: { id: "deployment-pending", latest_stage: { status: "queued" } } }));
+    }
+    if (url.pathname.endsWith("/deployments/deployment-pending")) {
+      return new Response(JSON.stringify({ success: true, result: { id: "deployment-pending", latest_stage: { status: "queued" } } }));
+    }
+    throw new Error("Unexpected mocked URL: " + url.pathname);
+  };
+  await withFetchMock(mock, async () => {
+    const result = await deployStaticProject({
+      CLOUDFLARE_API_TOKEN: "a-cloudflare-pages-api-token-that-is-long-enough",
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+    }, "cf-12345678-abcdef12", [{ path: "index.html", content: "<h1>Pending</h1>" }]);
+    assert.equal(result.deployment_status, "queued");
+    assert.equal(result.deployment_id, "deployment-pending");
+  });
+});
+
 test("unpublish deletes only CreatorFlow-named Pages projects", async () => {
   let called = false;
   const mock = async (input, init = {}) => {
