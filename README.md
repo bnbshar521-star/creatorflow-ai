@@ -26,5 +26,8 @@ The current research route has bounded provider fan-out and per-isolate circuit 
 See [docs/GITHUB-PROJECT-REPOSITORY-SETUP.md](docs/GITHUB-PROJECT-REPOSITORY-SETUP.md) for the secure setup of a dedicated private repository and a narrowly scoped token. These settings are prerequisites only; they do not enable project saving or deployment until the corresponding backend integration is implemented and tested.
 
 
+## Platform expansion and buyer readiness
+See [docs/PLATFORM-EXPANSION-PLAN.md](docs/PLATFORM-EXPANSION-PLAN.md) for the phased delivery plan, capability acceptance criteria, security requirements, and buyer handoff gates.
+
 ## Open-source AI buyer handoff
 See [open-source/BUYER-HANDOFF.md](open-source/BUYER-HANDOFF.md) for buyer-owned Ollama setup, secure endpoint requirements, Cloudflare configuration, strict no-managed-fallback verification, and handover responsibilities.
