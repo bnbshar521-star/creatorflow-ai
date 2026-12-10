@@ -106,7 +106,11 @@ export function checkProjectFiles(rawFiles) {
       if (baseDirectory === null) continue;
       const resolved = normalizeLocalPath(baseDirectory, ref.value);
       if (resolved && !byPath.has(resolved)) missing.push(ref.value);
-      const fragment = ref.value.includes("#") ? decodeURIComponent(ref.value.split("#").pop()) : "";
+      let fragment = ref.value.includes("#") ? ref.value.split("#").pop() : "";
+      if (fragment) {
+        try { fragment = decodeURIComponent(fragment); }
+        catch { warnings.push(`Malformed URL fragment in ${htmlPath}: ${ref.value.slice(0, 100)}`); fragment = ""; }
+      }
       if (fragment && resolved && byPath.has(resolved) && /\.html?$/i.test(resolved)) {
         const targetHtml = byPath.get(resolved);
         const targetIds = new Set([...targetHtml.matchAll(/\bid\s*=\s*(["'])(.*?)\1/gi)].map(match => match[2]));
