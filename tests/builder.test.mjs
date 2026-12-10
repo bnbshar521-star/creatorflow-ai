@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { detectBuilderKind, extractUserDesignConstraints, isOpenSourceRuntimeUnavailable, validateBuilderFiles } from "../functions/api/build-plan.js";
+import { isInferenceQuotaError } from "../functions/lib/inference-errors.js";
+
+test("recognizes quota and rate-limit errors across provider wording variants", () => {
+  assert.equal(isInferenceQuotaError("Error 4006: request quota reached"), true);
+  assert.equal(isInferenceQuotaError("You have used up your daily free allocation of 10,000 tokens"), true);
+  assert.equal(isInferenceQuotaError("You have used up your daily fee allocation of 10,000 tokens"), true);
+  assert.equal(isInferenceQuotaError("quota exceeded for this account"), true);
+  assert.equal(isInferenceQuotaError("429 rate limit reached"), true);
+  assert.equal(isInferenceQuotaError("Invalid JSON returned by the model"), false);
+});
 
 test("routes Arabic website requests to the Website Builder", () => {
   assert.equal(detectBuilderKind("ابني موقع تعريفي لشركتي"), "website_builder");
