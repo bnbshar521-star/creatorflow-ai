@@ -5,7 +5,7 @@ import { checkProjectFiles } from "../functions/lib/project-check.js";
 
 function isInferenceQuotaError(error) {
   const message = String(error?.message || error || "");
-  return /(?:4006|daily\\s+free\\s+allocation|free\\s+allocation|quota\\s+exceeded|usage\\s+limit|rate.?limit)/i.test(message);
+  return /(?:4006|daily\s+free\s+allocation|free\s+allocation|quota\s+exceeded|usage\s+limit|rate.?limit)/i.test(message);
 }
 
 // Quota-safe fallback: this is deliberately a deterministic structural gate,
@@ -13,17 +13,17 @@ function isInferenceQuotaError(error) {
 function deterministicQualityFallback(files, prompt, audit) {
   const list = Array.isArray(files) ? files : [];
   const html = list.find(file => String(file?.path || "").toLowerCase() === "index.html");
-  const css = list.filter(file => /\\.css$/i.test(String(file?.path || "")));
-  const js = list.filter(file => /\\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
-  const source = list.map(file => String(file?.content || "")).join("\\n");
+  const css = list.filter(file => /\.css$/i.test(String(file?.path || "")));
+  const js = list.filter(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  const source = list.map(file => String(file?.content || "")).join("\n");
   const issues = [...(audit?.errors || []), ...(audit?.security_issues || [])];
-  if (!html || !/<body\\b/i.test(html.content || "") || !/<\\/html\\s*>/i.test(html.content || "")) {
+  if (!html || !/<body\b/i.test(html.content || "") || !/<\/html\s*>/i.test(html.content || "")) {
     issues.push("A complete root index.html document is required.");
   }
   if (!css.length) issues.push("No stylesheet was generated; visual completeness cannot be checked.");
-  const asksForInteraction = /\\b(cart|basket|search|filter|form|button|interactive|سلة|بحث|تصفية|نموذج|زر|تفاعلي)\\b/i.test(String(prompt || ""));
+  const asksForInteraction = /\b(cart|basket|search|filter|form|button|interactive|سلة|بحث|تصفية|نموذج|زر|تفاعلي)\b/i.test(String(prompt || ""));
   if (asksForInteraction && !js.length) issues.push("The request includes interactive behavior but no JavaScript file was generated.");
-  if (/placeholder|lorem ipsum|coming soon|todo:\\s*implement|implementation pending/i.test(source)) {
+  if (/placeholder|lorem ipsum|coming soon|todo:\s*implement|implementation pending/i.test(source)) {
     issues.push("Placeholder or unfinished implementation text was detected.");
   }
   return {
