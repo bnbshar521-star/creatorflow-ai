@@ -359,7 +359,8 @@
         const audit = await api("/api/project-check", {method:"POST",body:JSON.stringify({files:generatedFiles})});
         auditNote = audit.passed
           ? " Static checks passed (" + audit.file_count + " files)."
-          : " Static checks found issues: " + audit.errors.join(" ");
+          : " Static checks found issues: " + (audit.errors || []).join(" ");
+        if (audit.security_issues?.length) auditNote += " Security review: " + audit.security_issues.slice(0,3).join(" ");
         if (audit.warnings?.length) auditNote += " Warnings: " + audit.warnings.slice(0,3).join(" ");
       } catch (auditError) {
         auditNote = " Static checks could not complete: " + auditError.message;
