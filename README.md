@@ -29,5 +29,8 @@ See [docs/GITHUB-PROJECT-REPOSITORY-SETUP.md](docs/GITHUB-PROJECT-REPOSITORY-SET
 ## Platform expansion and buyer readiness
 See [docs/PLATFORM-EXPANSION-PLAN.md](docs/PLATFORM-EXPANSION-PLAN.md) for the phased delivery plan, capability acceptance criteria, security requirements, and buyer handoff gates.
 
+## Pre-release and buyer acceptance tests
+See [docs/PRE-RELEASE-TEST-PLAN.md](docs/PRE-RELEASE-TEST-PLAN.md) for the manual acceptance matrix covering deployment, authentication, tenant isolation, Arabic/English Builder workflows, security checks, open-source inference, files/media, project persistence, publishing, and buyer transfer. Untested or unconfigured capabilities must remain explicitly marked as such.
+
 ## Open-source AI buyer handoff
 See [open-source/BUYER-HANDOFF.md](open-source/BUYER-HANDOFF.md) for buyer-owned Ollama setup, secure endpoint requirements, Cloudflare configuration, strict no-managed-fallback verification, and handover responsibilities.
