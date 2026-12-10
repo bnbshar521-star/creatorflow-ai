@@ -6,6 +6,23 @@ import { isInferenceQuotaError } from "../functions/lib/inference-errors.js";
 
 // Quota-safe fallback: this is deliberately a deterministic structural gate,
 // not a claim that an AI reviewer or browser runtime executed the project.
+function auditBuilderDeliverable(files, prompt, builderKind) {
+  const audit = checkProjectFiles(files);
+  const errors = [...(audit.errors || [])];
+  const list = Array.isArray(files) ? files : [];
+  const hasHtml = list.some(file => /\.html?$/i.test(String(file?.path || "")));
+  const hasCss = list.some(file => /\.css$/i.test(String(file?.path || "")));
+  const hasJs = list.some(file => /\.(?:js|mjs|cjs)$/i.test(String(file?.path || "")));
+  if (hasHtml && !hasCss) errors.push("A browser project must include a stylesheet (CSS) file.");
+  const interactiveRequest = builderKind === "app_builder" ||
+    /\b(?:interactive|cart|basket|checkout|search|filter|form|dashboard|admin|crud|button|state management)\b/i.test(String(prompt || "")) ||
+    /سلة|شراء|دفع|بحث|تصفية|نموذج|تفاعلي|لوحة تحكم|إدارة|ادارة|تطبيق|برنامج|منصة|متجر/.test(String(prompt || ""));
+  if (hasHtml && interactiveRequest && !hasJs) {
+    errors.push("This application request requires a JavaScript implementation file.");
+  }
+  return { ...audit, passed: audit.passed && errors.length === 0, errors: errors.slice(0, 20) };
+}
+
 function deterministicQualityFallback(files, prompt, audit) {
   const list = Array.isArray(files) ? files : [];
   const html = list.find(file => String(file?.path || "").toLowerCase() === "index.html");
@@ -966,6 +983,64 @@ export class BuilderTaskAgent extends DurableObject {
           throw new Error("Builder could not complete all locally referenced assets after two repair attempts: " + missingAssets.join(", ") + ". No incomplete or placeholder project was saved.");
         }
 
+        // Validate the entire deliverable before it can enter the review/save path.
+        // This catches truncated HTML even when its opening <html>/<body> tags exist,
+        // and requires real CSS/JS source files for browser applications.
+        let structuralAudit = auditBuilderDeliverable(generated.files, task.prompt, kind);
+        for (let structureAttempt = 1; structureAttempt <= 2 && !structuralAudit.passed; structureAttempt += 1) {
+          try {
+            const repaired = await runBuilderTaskAgent(namespace, actorName, {
+              latestUserMessage: task.prompt,
+              recentHistory: [],
+              conversationMemory: "",
+              reviewFindings: JSON.stringify({
+                attempt: structureAttempt,
+                blocking_errors: structuralAudit.errors,
+                security_issues: structuralAudit.security_issues
+              }).slice(0, 3500),
+              draftReply: JSON.stringify({
+                task: "REPAIR_INCOMPLETE_PROJECT_DELIVERABLE",
+                original_user_request: task.prompt,
+                user_design_constraints: userDesignConstraints,
+                current_complete_source_files: generated.files.map(file => ({
+                  path: file.path, language: file.language || "", purpose: file.purpose || "", content: file.content
+                })),
+                blocking_errors: structuralAudit.errors,
+                instructions: [
+                  "Repair every blocking structural error in the actual project files.",
+                  "Return complete file contents, not excerpts or snippets.",
+                  "Preserve the user's exact design, language, sections, and requested workflows.",
+                  "Ensure index.html ends with complete closing body and html tags.",
+                  "Include a complete CSS file and, for application/interactive requests, a JavaScript file.",
+                  "Add all missing local assets using the exact referenced paths.",
+                  "Return only valid JSON with a non-empty files array. Do not claim tests or deployment."
+                ]
+              }).slice(0, 24000)
+            }, 180000);
+            if (!Array.isArray(repaired.files) || !repaired.files.length) break;
+            const safeRepairs = repaired.files.slice(0, 20).filter(file =>
+              typeof file?.path === "string" && file.path.length <= 180 &&
+              !file.path.startsWith("/") && !file.path.includes("\\") &&
+              !file.path.split("/").some(part => !part || part === "." || part === "..") &&
+              !file.path.split("/").some(part => { const lower = part.toLowerCase(); return lower === ".env" || lower.startsWith(".env.") || lower.startsWith("secret."); }) &&
+              typeof file.content === "string" && file.content.length > 0 && file.content.length <= 30000
+            );
+            if (!safeRepairs.length || safeRepairs.length !== repaired.files.length) break;
+            const merged = new Map(generated.files.map(file => [file.path, file]));
+            for (const file of safeRepairs) merged.set(file.path, file);
+            const repairedFiles = Array.from(merged.values());
+            if (repairedFiles.length > 20 || repairedFiles.reduce((sum, file) => sum + file.content.length, 0) > 120000) break;
+            generated.files = repairedFiles;
+            structuralAudit = auditBuilderDeliverable(generated.files, task.prompt, kind);
+          } catch (error) {
+            generationErrors.push("Structural repair failed: " + String(error?.message || "unknown error").slice(0, 160));
+            break;
+          }
+        }
+        if (!structuralAudit.passed) {
+          throw new Error("Builder could not repair the incomplete project after two structural repair attempts: " + structuralAudit.errors.join(" | ").slice(0, 700) + ". No incomplete project was saved.");
+        }
+
         const rootEntry = generated.files.find(file => typeof file?.path === "string" && file.path.toLowerCase() === "index.html");
         if (!rootEntry || !/<html\b/i.test(rootEntry.content) || !/<body\b/i.test(rootEntry.content)) {
           throw new Error("Builder could not produce a valid root index.html preview entry. No project was marked complete; please retry with a clearer project brief.");
@@ -999,7 +1074,7 @@ export class BuilderTaskAgent extends DurableObject {
         const kind = task.generated?.builder_agent || builderKindForTask(task.prompt, task.blueprint?.project_type);
         const namespace = kind === "app_builder" ? this.env.APP_BUILDER : this.env.WEBSITE_BUILDER;
         const reviewCurrentFiles = async () => {
-          const deterministicAudit = checkProjectFiles(task.generated?.files || []);
+          const deterministicAudit = auditBuilderDeliverable(task.generated?.files || [], task.prompt, kind);
           const review = await runBuilderTaskAgent(this.env.BUILDER_QUALITY, actorName, {
             latestUserMessage: task.prompt,
             recentHistory: [],
@@ -1147,7 +1222,7 @@ export class BuilderTaskAgent extends DurableObject {
         // Model review is not a substitute for deterministic checks. A build
         // cannot be marked ready for downstream backup/release when paths,
         // required preview files, local references, or static security checks fail.
-        const projectAudit = checkProjectFiles(task.generated?.files || []);
+        const projectAudit = auditBuilderDeliverable(task.generated?.files || [], task.prompt, task.generated?.builder_agent || builderKindForTask(task.prompt, task.blueprint?.project_type));
         const readyForReview = review?.verdict === "pass" && projectAudit.passed &&
           review?.model_review_completed !== false && review?.manual_runtime_test_required !== true;
         await save({
