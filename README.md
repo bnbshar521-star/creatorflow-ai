@@ -34,3 +34,7 @@ See [docs/PRE-RELEASE-TEST-PLAN.md](docs/PRE-RELEASE-TEST-PLAN.md) for the manua
 
 ## Open-source AI buyer handoff
 See [open-source/BUYER-HANDOFF.md](open-source/BUYER-HANDOFF.md) for buyer-owned Ollama setup, secure endpoint requirements, Cloudflare configuration, strict no-managed-fallback verification, and handover responsibilities.
+
+
+## Sale readiness and buyer due diligence
+See [docs/SALE-READINESS.md](docs/SALE-READINESS.md) for the current project scope, known limitations, seller acceptance checklist, and secure buyer handover requirements.
